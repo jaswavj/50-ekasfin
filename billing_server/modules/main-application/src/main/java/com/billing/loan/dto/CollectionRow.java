@@ -1,0 +1,19 @@
+package com.billing.loan.dto;
+
+import lombok.Data;
+
+@Data
+public class CollectionRow {
+    private Long id;
+    private Long loanId;
+    private Long borrowerId;
+    private String borrowerName;
+    private String phone;
+    private String scheduleLabel;
+    private Double amount;
+    private String collectedOn;
+    private String notes;
+    private Integer installmentNo;
+    private String statusLabel;
+    private String detail;
+}

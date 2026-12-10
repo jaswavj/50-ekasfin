@@ -1,0 +1,458 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { toast } from 'react-toastify';
+import { loanApi, loanData, loanError } from '../../../api/loans/loan-api-service';
+import { routerPathNames } from '../../../routes/routerPathNames';
+import '../master/Master.css';
+import './Loan.css';
+import LoanOverlay from './LoanOverlay';
+
+type FilterType = 'all' | 'daily' | 'weekly' | 'monthly';
+
+type TrackerLoan = {
+  id: number;
+  borrowerId: number;
+  borrowerName: string;
+  phone: string;
+  address: string;
+  collectionType: FilterType | string;
+  collectionDay: number | null;
+  scheduleLabel: string;
+  loanAmount: number;
+  installmentAmount: number;
+  installmentCount: number;
+  paidCount: number;
+  paidAmount: number;
+  totalAmount: number;
+  remaining: number;
+  currentPaid: number;
+  currentDue: number;
+  currentBalance: number;
+  issueDate: string;
+  nextDueDate: string;
+  overdueDays: number;
+  todayDue: boolean;
+  closed: boolean;
+  status: 'OVERDUE' | 'TODAY' | 'UPCOMING' | 'CLOSED' | string;
+};
+
+type CollectionRow = {
+  id: number;
+  amount: number;
+  collectedOn: string;
+  notes: string;
+  installmentNo?: number;
+  statusLabel?: string;
+  detail?: string;
+};
+
+const FILTERS: { id: FilterType; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'daily', label: 'Daily' },
+  { id: 'weekly', label: 'Weekly' },
+  { id: 'monthly', label: 'Monthly' },
+];
+
+const money = (n: number) =>
+  Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const todayIso = () => {
+  const d = new Date();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${m}-${day}`;
+};
+
+const fmtDate = (iso?: string) => {
+  if (!iso) return '—';
+  const [y, m, d] = iso.split('-');
+  return y && m && d ? `${d}-${m}-${y}` : iso;
+};
+
+const statusLabel = (row: TrackerLoan) => {
+  if (row.closed || row.status === 'CLOSED') return 'Closed';
+  if (row.todayDue || row.status === 'TODAY') return 'Today';
+  if (row.status === 'OVERDUE') return row.overdueDays > 1 ? `${row.overdueDays} days overdue` : 'Overdue';
+  return 'Upcoming';
+};
+
+const LoanTrackerPage: React.FC = () => {
+  const navigate = useNavigate();
+  const [type, setType] = useState<FilterType>('all');
+  const [status, setStatus] = useState<'open' | 'closed'>('open');
+  const [term, setTerm] = useState('');
+  const [rows, setRows] = useState<TrackerLoan[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [selected, setSelected] = useState<TrackerLoan | null>(null);
+  const [history, setHistory] = useState<CollectionRow[]>([]);
+  const [amount, setAmount] = useState('');
+  const [collectedOn, setCollectedOn] = useState(todayIso());
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const load = useCallback(async (filter: FilterType, search: string) => {
+    setBusy(true);
+    try {
+      const res = await loanApi.tracker(filter === 'all' ? '' : filter, search.trim());
+      const list = loanData<TrackerLoan[]>(res) || [];
+      setRows(list);
+      return list;
+    } catch (err) {
+      toast.error(loanError(err, 'Could not load loan tracker'));
+      setRows([]);
+      return [] as TrackerLoan[];
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      load(type, term);
+    }, term ? 250 : 0);
+    return () => window.clearTimeout(handle);
+  }, [type, term, load]);
+
+  const counts = useMemo(() => {
+    const open = rows.filter((row) => !row.closed);
+    return {
+      today: open.filter((row) => row.todayDue || row.status === 'TODAY').length,
+      overdue: open.filter((row) => row.status === 'OVERDUE').length,
+      upcoming: open.filter((row) => row.status === 'UPCOMING').length,
+      open: open.length,
+      closed: rows.filter((row) => row.closed).length,
+    };
+  }, [rows]);
+
+  const visible = useMemo(
+    () => rows.filter((row) => (status === 'closed' ? row.closed : !row.closed)),
+    [rows, status]
+  );
+
+  const openBorrower = (row: TrackerLoan) => {
+    const q = new URLSearchParams();
+    if (row.borrowerId) q.set('borrowerId', String(row.borrowerId));
+    if (row.phone) q.set('phone', row.phone);
+    if (row.borrowerName) q.set('name', row.borrowerName);
+    navigate(`${routerPathNames.loans.borrowerReport}?${q.toString()}`);
+  };
+
+  const openCollect = async (row: TrackerLoan) => {
+    setSelected(row);
+    const remaining = Number(row.remaining || 0);
+    const due = Number(row.currentBalance || 0);
+    const emi = Number(row.installmentAmount || 0);
+    const next = due > 0 ? due : remaining > 0 && emi > 0 ? Math.min(emi, remaining) : remaining;
+    setAmount(next > 0 ? String(next) : '');
+    setCollectedOn(todayIso());
+    setNotes('');
+    setHistory([]);
+    try {
+      const res = await loanApi.collections(row.id);
+      setHistory(loanData<CollectionRow[]>(res) || []);
+    } catch {
+      setHistory([]);
+    }
+  };
+
+  const closeCollect = () => {
+    if (saving) return;
+    setSelected(null);
+    setHistory([]);
+    setNotes('');
+  };
+
+  const onCollect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    const value = Number(amount);
+    if (!value || value <= 0) {
+      toast.warning('Enter collection amount');
+      return;
+    }
+    if (value > Number(selected.remaining || 0) + 0.001) {
+      toast.warning('Amount cannot be more than remaining');
+      return;
+    }
+    if (!collectedOn) {
+      toast.warning('Collection date is required');
+      return;
+    }
+    setSaving(true);
+    try {
+      await loanApi.collect(selected.id, {
+        amount: value,
+        collectedOn,
+        notes: notes.trim(),
+      });
+      toast.success(`Collected ₹${money(value)} from ${selected.borrowerName}`);
+      const list = await load(type, term);
+      const updated = list.find((row) => row.id === selected.id);
+      if (updated && !updated.closed) {
+        await openCollect(updated);
+      } else {
+        setSelected(null);
+        setHistory([]);
+      }
+    } catch (err) {
+      toast.error(loanError(err, 'Could not save collection'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const rowClass = (row: TrackerLoan) => {
+    if (row.closed) return '';
+    if (row.todayDue || row.status === 'TODAY') return 'loan-row-today';
+    if (row.status === 'OVERDUE') return 'loan-row-overdue';
+    return '';
+  };
+
+  return (
+    <div className="mst-page loan-tracker">
+      <div className="prd-head">
+        <h2 className="mst-title"><i className="fas fa-calendar-check" /> Loan Tracker</h2>
+        <div className="prd-head-actions">
+          <div className="loan-filters">
+            <button
+              type="button"
+              className={status === 'open' ? 'on' : ''}
+              onClick={() => setStatus('open')}
+            >
+              Open
+            </button>
+            <button
+              type="button"
+              className={`closed-tab${status === 'closed' ? ' on' : ''}`}
+              onClick={() => setStatus('closed')}
+            >
+              Closed
+            </button>
+          </div>
+          <div className="loan-filters">
+            {FILTERS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={type === item.id ? 'on' : ''}
+                onClick={() => setType(item.id)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="mst-search prd-search">
+            <i className="fas fa-search" />
+            <input
+              className="mst-inp"
+              value={term}
+              placeholder="Search name or phone"
+              onChange={(e) => setTerm(e.target.value)}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="loan-stats">
+        <div className="loan-stat today">
+          <span>Today EMI</span>
+          <strong>{counts.today}</strong>
+        </div>
+        <div className="loan-stat overdue">
+          <span>Overdue</span>
+          <strong>{counts.overdue}</strong>
+        </div>
+        <div className="loan-stat upcoming">
+          <span>Upcoming</span>
+          <strong>{counts.upcoming}</strong>
+        </div>
+        <div className="loan-stat">
+          <span>{status === 'closed' ? 'Closed loans' : 'Open loans'}</span>
+          <strong>{status === 'closed' ? counts.closed : counts.open}</strong>
+        </div>
+      </div>
+
+      <div className="mst-card">
+        <div className="mst-table-wrap">
+          <table className="mst-table mst-mobile-cards">
+            <thead>
+              <tr>
+                <th className="act">{status === 'closed' ? 'Paid' : 'Collect'}</th>
+                <th>Borrower</th>
+                <th>Type</th>
+                <th>{status === 'closed' ? 'Last EMI' : 'Next EMI'}</th>
+                <th className="num">EMI</th>
+                <th>Paid</th>
+                <th className="num">Remaining</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {visible.length === 0 ? (
+                <tr>
+                  <td className="mst-empty" colSpan={8}>
+                    {busy ? 'Loading…' : status === 'closed' ? 'No closed loans' : 'No open loans'}
+                  </td>
+                </tr>
+              ) : visible.map((row) => (
+                <tr
+                  key={row.id}
+                  className={`mst-click-row ${rowClass(row)}`.trim()}
+                  onClick={() => openBorrower(row)}
+                >
+                  <td className="act" data-label="Collect">
+                    {row.closed ? (
+                      <span className="loan-status closed">Done</span>
+                    ) : (
+                      <button
+                        type="button"
+                        className="mst-btn mst-btn-green"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openCollect(row);
+                        }}
+                      >
+                        Collect
+                      </button>
+                    )}
+                  </td>
+                  <td data-role="title" data-label="Borrower" className="loan-name">
+                    <strong>{row.borrowerName}</strong>
+                    <div className="loan-sub">{row.phone}</div>
+                  </td>
+                  <td data-label="Type">{row.scheduleLabel || row.collectionType}</td>
+                  <td data-label="Next EMI">
+                    <strong>{fmtDate(row.nextDueDate)}</strong>
+                    {row.todayDue && !row.closed ? <em className="loan-today-tag">Today</em> : null}
+                  </td>
+                  <td className="num" data-label="EMI">₹{money(row.installmentAmount)}</td>
+                  <td data-label="Paid">
+                    {row.paidCount}/{row.installmentCount}
+                    {Number(row.currentPaid || 0) > 0 ? (
+                      <div className="loan-sub">This EMI ₹{money(row.currentPaid)} / ₹{money(row.currentDue)}</div>
+                    ) : (
+                      <div className="loan-sub">{Math.max(0, (row.installmentCount || 0) - (row.paidCount || 0))} left</div>
+                    )}
+                  </td>
+                  <td className="num" data-label="Remaining">₹{money(row.remaining)}</td>
+                  <td data-label="Status">
+                    <span className={`loan-status ${(row.status || '').toLowerCase()}`}>{statusLabel(row)}</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {selected ? (
+        <LoanOverlay onClose={closeCollect}>
+          <form className="loan-modal" onClick={(e) => e.stopPropagation()} onSubmit={onCollect}>
+            <div className="mst-card-h">
+              Collect EMI
+              <button type="button" className="mst-btn mst-btn-outline" onClick={closeCollect}>Close</button>
+            </div>
+            <div className="mst-card-b">
+              <div className="loan-collect-head">
+                <div>
+                  <strong>{selected.borrowerName}</strong>
+                  <div className="loan-sub">{selected.phone} · Loan #{selected.id}</div>
+                </div>
+                <span className={`loan-status ${(selected.status || '').toLowerCase()}`}>{statusLabel(selected)}</span>
+              </div>
+              <div className="loan-calc loan-calc-4">
+                <div>
+                  <span>This EMI date</span>
+                  <strong>{fmtDate(selected.nextDueDate)}</strong>
+                </div>
+                <div>
+                  <span>This EMI</span>
+                  <strong>₹{money(selected.currentPaid || 0)} / ₹{money(selected.currentDue || selected.installmentAmount)}</strong>
+                  <em className="loan-sub">EMI {(selected.paidCount || 0) + 1} of {selected.installmentCount}</em>
+                </div>
+                <div>
+                  <span>This EMI left</span>
+                  <strong>₹{money(selected.currentBalance || 0)}</strong>
+                  <em className="loan-sub">Collect remaining on this EMI</em>
+                </div>
+                <div>
+                  <span>Loan remaining</span>
+                  <strong>₹{money(selected.remaining)}</strong>
+                  <em className="loan-sub">{selected.paidCount || 0}/{selected.installmentCount || 0} EMIs complete</em>
+                </div>
+              </div>
+              <div className="mst-form">
+                <div className="mst-fg">
+                  <label>Collection amount <span className="req">*</span></label>
+                  <input
+                    className="mst-inp"
+                    value={amount}
+                    inputMode="decimal"
+                    onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
+                  />
+                </div>
+                <div className="mst-fg">
+                  <label>Collection date <span className="req">*</span></label>
+                  <input
+                    className="mst-inp"
+                    type="date"
+                    value={collectedOn}
+                    onChange={(e) => setCollectedOn(e.target.value)}
+                  />
+                </div>
+                <div className="mst-fg span-2">
+                  <label>Notes</label>
+                  <input
+                    className="mst-inp"
+                    value={notes}
+                    placeholder="Optional"
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+              <div className="loan-modal-actions">
+                <button type="submit" className="mst-btn mst-btn-green" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save collection'}
+                </button>
+              </div>
+              <div className="loan-history">
+                <div className="mst-card-h">Previous collections</div>
+                {history.length === 0 ? (
+                  <div className="prd-empty">No collections yet</div>
+                ) : (
+                  <table className="mst-table">
+                    <thead>
+                      <tr>
+                        <th>Date</th>
+                        <th className="num">Amount</th>
+                        <th>Installment</th>
+                        <th>Notes</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {history.map((item) => (
+                        <tr key={item.id}>
+                          <td>{fmtDate(item.collectedOn)}</td>
+                          <td className="num">₹{money(item.amount)}</td>
+                          <td>
+                            <span className={`loan-status ${(item.statusLabel || '').toLowerCase()}`}>
+                              {item.statusLabel || 'Paid'}
+                            </span>
+                            <div className="loan-sub">{item.detail || (item.installmentNo ? `EMI ${item.installmentNo}` : '—')}</div>
+                          </td>
+                          <td>{item.notes || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+              </div>
+            </div>
+          </form>
+        </LoanOverlay>
+      ) : null}
+    </div>
+  );
+};
+
+export default LoanTrackerPage;
