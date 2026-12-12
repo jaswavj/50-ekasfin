@@ -33,14 +33,9 @@ CREATE TABLE `borrowers` (
   PRIMARY KEY (`id`),
   KEY `idx_borrower_phone` (`phone`),
   KEY `idx_borrower_name` (`name`)
-) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 /*Data for the table `borrowers` */
-
-insert  into `borrowers`(`id`,`name`,`phone`,`address`,`id_type`,`id_no`,`uid`,`branch_id`,`created_at`) values 
-(1,'Jaswa','8667214152','nnnn\nnnn\ncccccc','PAN','78547854521dddddd',1,1,'2026-12-10 23:15:48'),
-(2,'Vijay','9597451419','ssss','Aadhaar','784545111222',1,1,'2026-12-10 23:18:02'),
-(3,'Jebs','8667214151','sss','Driving Licence','2222222222',1,1,'2026-12-10 23:35:11');
 
 /*Table structure for table `company_details` */
 
@@ -110,19 +105,9 @@ CREATE TABLE `loan_collections` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_collection_loan` (`loan_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=9 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 /*Data for the table `loan_collections` */
-
-insert  into `loan_collections`(`id`,`loan_id`,`amount`,`collected_on`,`notes`,`uid`,`branch_id`,`created_at`) values 
-(1,1,1100.00,'2026-12-10','',2,1,'2026-12-10 23:27:41'),
-(2,4,20.00,'2026-12-10','',1,1,'2026-12-10 23:36:22'),
-(3,4,10.00,'2026-12-10','',2,1,'2026-12-10 23:43:52'),
-(4,4,20.00,'2026-12-10','',2,1,'2026-12-10 23:44:15'),
-(5,4,20.00,'2026-12-10','',1,1,'2026-12-10 23:46:26'),
-(6,4,10.00,'2026-12-10','',1,1,'2026-12-10 23:46:41'),
-(7,4,30.00,'2026-12-10','',1,1,'2026-12-10 23:46:51'),
-(8,4,40.00,'2026-12-10','',1,1,'2026-12-10 23:47:15');
 
 /*Table structure for table `loans` */
 
@@ -152,15 +137,9 @@ CREATE TABLE `loans` (
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_loan_borrower` (`borrower_id`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 /*Data for the table `loans` */
-
-insert  into `loans`(`id`,`borrower_id`,`borrower_name`,`phone`,`address`,`id_type`,`id_no`,`nominee_name`,`nominee_phone`,`nominee_address`,`loan_amount`,`collection_type`,`collection_day`,`installment_count`,`installment_amount`,`total_amount`,`issue_date`,`notes`,`uid`,`branch_id`,`created_at`) values 
-(1,1,'Jaswa','8667214152','nnnn\nnnn\ncccccc','PAN','78547854521dddddd','vj','8667214152','ujsmsj\ndmdmd',100000.00,'daily',NULL,100,1100.00,110000.00,'2026-12-10','d',1,1,'2026-12-10 23:15:48'),
-(2,1,'Jaswa','8667214152','nnnn\nnnn\ncccccc','PAN','78547854521dddddd','vj','7878787882','s',50000.00,'weekly',1,20,3000.00,60000.00,'2026-12-10','',1,1,'2026-12-10 23:16:59'),
-(3,2,'Vijay','9597451419','ssss','Aadhaar','784545111222','as','3233333333','ssds',100000.00,'monthly',12,10,11000.00,110000.00,'2026-12-10','c',1,1,'2026-12-10 23:18:02'),
-(4,3,'Jebs','8667214151','sss','Driving Licence','2222222222','as','2122121212','asasas',100.00,'daily',NULL,3,50.00,150.00,'2026-12-10','',1,1,'2026-12-10 23:35:11');
 
 /*Table structure for table `user_modules` */
 
@@ -201,23 +180,11 @@ CREATE TABLE `user_permission` (
   PRIMARY KEY (`id`),
   KEY `mod` (`module_id`),
   KEY `uid` (`uid`)
-) ENGINE=InnoDB AUTO_INCREMENT=481 DEFAULT CHARSET=latin1;
+) ENGINE=InnoDB AUTO_INCREMENT=495 DEFAULT CHARSET=latin1;
 
 /*Data for the table `user_permission` */
 
 insert  into `user_permission`(`id`,`module_id`,`uid`,`date`,`time`) values 
-(343,142,3,'2026-12-01','11:23:35'),
-(344,143,3,'2026-12-01','11:23:35'),
-(371,7,3,'2026-12-01','11:23:35'),
-(372,147,3,'2026-12-01','11:23:35'),
-(447,1,2,'2026-12-10','23:12:04'),
-(448,1,3,'2026-12-10','23:12:04'),
-(450,2,2,'2026-12-10','23:22:08'),
-(451,2,3,'2026-12-10','23:22:08'),
-(461,3,2,'2026-12-10','23:29:20'),
-(462,3,3,'2026-12-10','23:29:20'),
-(464,4,2,'2026-12-10','23:32:20'),
-(465,4,3,'2026-12-10','23:32:20'),
 (466,1,1,'2026-12-10','23:38:00'),
 (467,2,1,'2026-12-10','23:38:00'),
 (468,3,1,'2026-12-10','23:38:00'),
@@ -231,8 +198,20 @@ insert  into `user_permission`(`id`,`module_id`,`uid`,`date`,`time`) values
 (476,3,1,'2026-12-10','23:38:00'),
 (477,4,1,'2026-12-10','23:38:00'),
 (478,5,1,'2026-12-10','23:52:49'),
-(479,5,2,'2026-12-10','23:52:49'),
-(480,5,3,'2026-12-10','23:52:49');
+(481,1,4,'2026-12-12','12:01:30'),
+(482,2,4,'2026-12-12','12:01:30'),
+(483,3,4,'2026-12-12','12:01:30'),
+(484,4,4,'2026-12-12','12:01:30'),
+(485,5,4,'2026-12-12','12:01:30'),
+(486,1,4,'2026-12-12','12:01:31'),
+(487,2,4,'2026-12-12','12:01:31'),
+(488,3,4,'2026-12-12','12:01:31'),
+(489,4,4,'2026-12-12','12:01:31'),
+(490,5,4,'2026-12-12','12:01:31'),
+(491,142,4,'2026-12-12','12:01:31'),
+(492,143,4,'2026-12-12','12:01:31'),
+(493,147,4,'2026-12-12','12:01:31'),
+(494,7,4,'2026-12-12','12:01:31');
 
 /*Table structure for table `users` */
 
@@ -248,14 +227,13 @@ CREATE TABLE `users` (
   `branch_id` int DEFAULT NULL,
   `is_admin` int NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=latin1;
+) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=latin1;
 
 /*Data for the table `users` */
 
 insert  into `users`(`id`,`user_name`,`password`,`is_active`,`fullName`,`disc_per`,`branch_id`,`is_admin`) values 
 (1,'admin','aecbf9a63cec1e93327dfc212f31acdb31c4f5d10bedccf8fbb8b042a6f0f39155797bdd04517905ae5d98b69fdc452cdb61b018e10939740ec96f36e133d639',1,'admin',100,1,1),
-(2,'demo','3c9909afec25354d551dae21590bb26e38d53f2173b8d3dc3eee4c047e7ab1c1eb8b85103e3be7ba613b31bb5c9c36214dc9f14a42fd7a2fdb84856bca5c44c2',1,'demo',100,1,0),
-(3,'admin','aecbf9a63cec1e93327dfc212f31acdb31c4f5d10bedccf8fbb8b042a6f0f39155797bdd04517905ae5d98b69fdc452cdb61b018e10939740ec96f36e133d639',1,'admin',100,2,1);
+(4,'ekas','3c9909afec25354d551dae21590bb26e38d53f2173b8d3dc3eee4c047e7ab1c1eb8b85103e3be7ba613b31bb5c9c36214dc9f14a42fd7a2fdb84856bca5c44c2',1,'ekas',100,1,0);
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
 /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;

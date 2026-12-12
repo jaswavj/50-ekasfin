@@ -84,8 +84,19 @@ const createWindow = () => {
     win.show();
     win.maximize();
   });
+  const indexHtml = path.join(app.getAppPath(), 'build', 'index.html');
+  let recoveringFailedLoad = false;
   win.webContents.on('did-fail-load', (_event, code, desc, url) => {
+    if (code === -3) return;
+    if (isPackaged && !recoveringFailedLoad && !/index\.html/i.test(url || '')) {
+      recoveringFailedLoad = true;
+      win.loadFile(indexHtml, { hash: '/login' });
+      return;
+    }
     dialog.showErrorBox('JASXBILL', `Failed to load screen (${code}): ${desc}\n${url}`);
+  });
+  win.webContents.on('did-finish-load', () => {
+    recoveringFailedLoad = false;
   });
 
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -104,7 +115,7 @@ const createWindow = () => {
   if (!isPackaged) {
     win.loadURL('http://localhost:5174/billing/');
   } else {
-    win.loadFile(path.join(app.getAppPath(), 'build', 'index.html'));
+    win.loadFile(indexHtml);
   }
 };
 
