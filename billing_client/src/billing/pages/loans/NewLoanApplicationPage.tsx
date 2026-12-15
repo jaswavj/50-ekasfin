@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
-import { loanApi, loanData, loanError } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
+import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
 import '../master/Master.css';
 import './Loan.css';
 
@@ -8,6 +9,7 @@ type CollectionType = 'daily' | 'weekly' | 'monthly';
 
 type Borrower = {
   id: number;
+  loanNo?: string;
   name: string;
   phone: string;
   address: string;
@@ -56,10 +58,26 @@ const emptyForm = {
 const money = (n: number) =>
   n.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+const fmtDate = (iso?: string) => {
+  if (!iso) return '—';
+  const [y, m, d] = iso.split('-');
+  return y && m && d ? `${d}-${m}-${y}` : iso;
+};
+
+const collectionDayLabel = (type: CollectionType, day: string) => {
+  if (type === 'daily') return 'Every day';
+  if (type === 'weekly') {
+    return WEEK_DAYS.find((item) => String(item.value) === String(day))?.label || '';
+  }
+  if (type === 'monthly' && day) return `${day} of every month`;
+  return '';
+};
+
 const NewLoanApplicationPage: React.FC = () => {
   const [form, setForm] = useState(emptyForm);
   const [busy, setBusy] = useState(false);
   const [suggestions, setSuggestions] = useState<Borrower[]>([]);
+  const [printData, setPrintData] = useState<LoanPrintData | null>(null);
   const [openOn, setOpenOn] = useState<'name' | 'phone' | null>(null);
   const boxRef = useRef<HTMLFormElement>(null);
   const searchSeq = useRef(0);
@@ -228,8 +246,30 @@ const NewLoanApplicationPage: React.FC = () => {
         issueDate: form.issueDate,
         notes: form.notes.trim(),
       });
-      const saved = loanData<{ id: number; totalAmount: number; installmentAmount: number }>(res);
-      toast.success(`Loan #${saved.id} saved. Total ₹${money(saved.totalAmount)}`);
+      const saved = loanData<{ id: number; loanNo?: string; totalAmount: number; installmentAmount: number }>(res);
+      const loanNo = loanIdOf(saved);
+      toast.success(`Loan ${loanNo} saved. Total ₹${money(saved.totalAmount)}`);
+      setPrintData({
+        loanNo,
+        name: form.name.trim(),
+        phone: form.phone.trim(),
+        address: form.address.trim(),
+        idType: form.idType,
+        idNo: form.idNo.trim(),
+        nomineeName: form.nomineeName.trim(),
+        nomineePhone: form.nomineePhone.trim(),
+        nomineeAddress: form.nomineeAddress.trim(),
+        loanAmount,
+        collectionType: form.collectionType.charAt(0).toUpperCase() + form.collectionType.slice(1),
+        collectionDayLabel: collectionDayLabel(form.collectionType, form.collectionDay),
+        installmentCount: times,
+        installmentAmount: saved.installmentAmount || installmentAmount,
+        totalAmount: saved.totalAmount || totalAmount,
+        profitAmount,
+        issueDate: fmtDate(form.issueDate),
+        lastDate: lastDate || '—',
+        notes: form.notes.trim(),
+      });
       selectedSnapshot.current = null;
       setForm({ ...emptyForm, issueDate: todayIso() });
       setSuggestions([]);
@@ -245,7 +285,7 @@ const NewLoanApplicationPage: React.FC = () => {
       <div className="rpt-suggest">
         {suggestions.map((row) => (
           <button key={row.id} type="button" onClick={() => pickBorrower(row)}>
-            <span>{row.name} · {row.phone}</span>
+            <span>{row.name} · {row.phone}{row.loanNo ? ` · ${row.loanNo}` : ''}</span>
             {row.idNo ? <em className="rpt-suggest-tag">{row.idType} {row.idNo}</em> : null}
           </button>
         ))}
@@ -254,6 +294,9 @@ const NewLoanApplicationPage: React.FC = () => {
 
   return (
     <div className="mst-page">
+      {printData ? (
+        <LoanApplicationPrint data={printData} onClose={() => setPrintData(null)} />
+      ) : null}
       <h2 className="mst-title"><i className="fas fa-file-signature" /> New Loan Application</h2>
       <form ref={boxRef} className="loan-layout" onSubmit={onSubmit}>
         <div className="mst-card">
@@ -269,7 +312,7 @@ const NewLoanApplicationPage: React.FC = () => {
                   className="mst-inp"
                   value={form.name}
                   autoComplete="off"
-                  placeholder="Type to search or add new"
+                  placeholder="Search name, phone or loan ID"
                   onChange={(e) => {
                     setField({ name: e.target.value });
                     searchBorrowers(e.target.value, 'name');
@@ -349,7 +392,10 @@ const NewLoanApplicationPage: React.FC = () => {
         </div>
 
         <div className="mst-card">
-          <div className="mst-card-h">Loan details</div>
+          <div className="mst-card-h">
+            Loan details
+            <span className="loan-pill">Loan ID auto EK001</span>
+          </div>
           <div className="mst-card-b mst-form">
             <div className="mst-fg">
               <label>Loan amount <span className="req">*</span></label>

@@ -64,36 +64,81 @@
 }
 
 .loan-tracker .mst-title {
-  margin-bottom: 0;
+  margin: 0;
+  white-space: nowrap;
 }
 
-.loan-filters {
+.loan-toolbar {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-bottom: 12px;
   flex-wrap: wrap;
-  gap: 6px;
 }
 
-.loan-filters button {
-  height: 34px;
-  padding: 0 12px;
-  border-radius: 999px;
-  border: 1.5px solid color-mix(in srgb, var(--color-primary) 22%, transparent);
+.loan-toolbar-main,
+.loan-toolbar-side {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.loan-toolbar-side {
+  margin-left: auto;
+}
+
+.loan-toolbar-search {
+  width: 240px;
+  max-width: 42vw;
+}
+
+.loan-seg {
+  display: inline-flex;
+  align-items: stretch;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--color-primary) 18%, #cbd5e1);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.loan-seg button {
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-right: 1px solid color-mix(in srgb, var(--color-primary) 12%, #e2e8f0);
+  border-radius: 0;
   background: transparent;
   color: var(--color-text);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-.loan-filters button.on {
+.loan-seg button:last-child {
+  border-right: 0;
+}
+
+.loan-seg button:hover {
+  background: color-mix(in srgb, var(--color-primary) 6%, #fff);
+}
+
+.loan-seg button.on {
   background: var(--color-primary);
-  border-color: var(--color-primary);
   color: #fff;
 }
 
-.loan-filters button.closed-tab.on {
+.loan-seg button.today-tab.on {
+  background: #c2410c;
+  color: #fff;
+}
+
+.loan-seg button.closed-tab.on {
   background: #166534;
-  border-color: #166534;
+  color: #fff;
 }
 
 .loan-stats {
@@ -105,13 +150,22 @@
 
 .loan-stat {
   padding: 12px 14px;
-  border-radius: 14px;
-  background: #eef2ff;
-  border: 1px solid #c7d2fe;
+  border-radius: 12px;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-left: 3px solid #6366f1;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  color: #3730a3;
+  color: #0f172a;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+button.loan-stat {
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
 }
 
 .loan-stat span {
@@ -125,18 +179,37 @@
 }
 
 .loan-stat.today {
-  background: #fef3c7;
+  border-left-color: #d97706;
+}
+
+.loan-stat.today.is-on {
+  background: #fffbeb;
   border-color: #f59e0b;
 }
 
 .loan-stat.overdue {
-  background: #fee2e2;
-  border-color: #f87171;
+  border-left-color: #dc2626;
 }
 
 .loan-stat.upcoming {
-  background: #e0f2fe;
-  border-color: #38bdf8;
+  border-left-color: #0284c7;
+}
+
+@media (max-width: 900px) {
+  .loan-toolbar-side {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .loan-toolbar-search {
+    flex: 1;
+    width: auto;
+    max-width: none;
+  }
+
+  .loan-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .loan-tracker .mst-table-wrap {
@@ -180,6 +253,82 @@
   font-weight: 600;
   color: var(--color-text-muted);
   margin-top: 2px;
+}
+
+.loan-address {
+  font-weight: 600;
+}
+
+.loan-serial {
+  width: 36px;
+}
+
+.loan-today-total td {
+  font-weight: 800;
+  background: transparent;
+  border-top: 1px solid color-mix(in srgb, var(--color-primary) 16%, transparent);
+}
+
+.loan-tracker.is-today-list .loan-row-today,
+.loan-tracker.is-today-list tbody tr,
+.loan-tracker.is-today-list tfoot tr {
+  background: transparent !important;
+}
+
+.loan-tracker.is-today-list .mst-table-wrap {
+  overflow-x: auto;
+}
+
+.loan-today-table {
+  min-width: 1180px;
+  table-layout: auto;
+}
+
+.loan-today-table th,
+.loan-today-table td {
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: unset;
+  vertical-align: middle;
+}
+
+.loan-today-table th.num,
+.loan-today-table td.num {
+  text-align: right;
+  width: auto;
+}
+
+.loan-today-table .loan-name,
+.loan-today-table .loan-name * {
+  white-space: nowrap;
+}
+
+.loan-today-table .loan-address {
+  white-space: normal;
+  min-width: 160px;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.loan-today-table .loan-type .loan-sub,
+.loan-today-table .loan-name .loan-sub {
+  white-space: nowrap;
+}
+
+.loan-today-table .loan-phone,
+.loan-today-table .loan-date,
+.loan-today-table .loan-paid {
+  white-space: nowrap;
+}
+
+.loan-print-head {
+  display: none;
+}
+
+.loan-toolbar-side .mst-btn {
+  height: 36px;
+  gap: 6px;
 }
 
 .loan-today-tag {
@@ -464,6 +613,15 @@ body.loan-modal-open .module-sidebar {
   padding: 18px 12px;
 }
 
+.pay-head-actions {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.pay-head-actions .mst-fg {
+  min-width: 148px;
+}
+
 .loan-date-filter {
   max-width: 920px;
   margin-bottom: 12px;
@@ -571,7 +729,7 @@ body.loan-modal-open .module-sidebar {
 }
 
 .br-tabs {
-  margin: 0;
+  margin: 0 0 12px;
 }
 
 .br-search {
@@ -863,6 +1021,34 @@ body.loan-modal-open .module-sidebar {
 
 .br-history .mst-table td:last-child {
   white-space: normal;
+}
+
+@media print {
+  .loan-print-head {
+    display: block;
+    margin-bottom: 10px;
+  }
+
+  .loan-print-head h1 {
+    margin: 0;
+    font-size: 16px;
+  }
+
+  .loan-print-head p {
+    margin: 2px 0 0;
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  .loan-tracker.is-today-list .loan-address {
+    max-width: none;
+  }
+
+  body.report-printing .loan-tracker .mst-table th.act,
+  body.report-printing .loan-tracker .mst-table td.act,
+  body.report-printing .loan-tracker .no-print {
+    display: none !important;
+  }
 }
 
 @media (max-width: 900px) {

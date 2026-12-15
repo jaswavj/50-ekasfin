@@ -5,6 +5,7 @@ import lombok.Data;
 @Data
 public class TrackerLoanData {
     private Long id;
+    private String loanNo;
     private Long borrowerId;
     private String borrowerName;
     private String phone;

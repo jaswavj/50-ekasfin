@@ -1,16 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { loanApi, loanData, loanError } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import { routerPathNames } from '../../../routes/routerPathNames';
 import '../master/Master.css';
 import './Loan.css';
+import LoanCollectionPrint, { CollectionPrintData } from './LoanCollectionPrint';
 import LoanOverlay from './LoanOverlay';
+import LoanTodayListPrint, { TodayListPrintData } from './LoanTodayListPrint';
 
 type FilterType = 'all' | 'daily' | 'weekly' | 'monthly';
+type StatusFilter = 'open' | 'closed' | 'today';
 
 type TrackerLoan = {
   id: number;
+  loanNo?: string;
   borrowerId: number;
   borrowerName: string;
   phone: string;
@@ -76,10 +80,13 @@ const statusLabel = (row: TrackerLoan) => {
   return 'Upcoming';
 };
 
+const isTodayRow = (row: TrackerLoan) =>
+  !row.closed && (row.todayDue || row.status === 'TODAY');
+
 const LoanTrackerPage: React.FC = () => {
   const navigate = useNavigate();
   const [type, setType] = useState<FilterType>('all');
-  const [status, setStatus] = useState<'open' | 'closed'>('open');
+  const [status, setStatus] = useState<StatusFilter>('open');
   const [term, setTerm] = useState('');
   const [rows, setRows] = useState<TrackerLoan[]>([]);
   const [busy, setBusy] = useState(false);
@@ -89,6 +96,8 @@ const LoanTrackerPage: React.FC = () => {
   const [collectedOn, setCollectedOn] = useState(todayIso());
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [receipt, setReceipt] = useState<CollectionPrintData | null>(null);
+  const [todayPrint, setTodayPrint] = useState<TodayListPrintData | null>(null);
 
   const load = useCallback(async (filter: FilterType, search: string) => {
     setBusy(true);
@@ -116,7 +125,7 @@ const LoanTrackerPage: React.FC = () => {
   const counts = useMemo(() => {
     const open = rows.filter((row) => !row.closed);
     return {
-      today: open.filter((row) => row.todayDue || row.status === 'TODAY').length,
+      today: open.filter(isTodayRow).length,
       overdue: open.filter((row) => row.status === 'OVERDUE').length,
       upcoming: open.filter((row) => row.status === 'UPCOMING').length,
       open: open.length,
@@ -124,10 +133,55 @@ const LoanTrackerPage: React.FC = () => {
     };
   }, [rows]);
 
-  const visible = useMemo(
-    () => rows.filter((row) => (status === 'closed' ? row.closed : !row.closed)),
-    [rows, status]
-  );
+  const visible = useMemo(() => {
+    if (status === 'today') return rows.filter(isTodayRow);
+    if (status === 'closed') return rows.filter((row) => row.closed);
+    return rows.filter((row) => !row.closed);
+  }, [rows, status]);
+
+  const todayTotals = useMemo(() => {
+    return visible.reduce(
+      (sum, row) => ({
+        due: sum.due + Number(row.currentBalance || 0),
+        emi: sum.emi + Number(row.installmentAmount || 0),
+        remaining: sum.remaining + Number(row.remaining || 0),
+        loan: sum.loan + Number(row.loanAmount || 0),
+      }),
+      { due: 0, emi: 0, remaining: 0, loan: 0 }
+    );
+  }, [visible]);
+
+  const printTodayList = () => {
+    if (visible.length === 0) {
+      toast.warning('No EMI due today to print');
+      return;
+    }
+    setTodayPrint({
+      date: fmtDate(todayIso()),
+      filter: type,
+      customers: visible.length,
+      totalLoan: todayTotals.loan,
+      totalEmi: todayTotals.emi,
+      totalDue: todayTotals.due,
+      totalRemaining: todayTotals.remaining,
+      rows: visible.map((row) => ({
+        id: row.id,
+        loanNo: row.loanNo,
+        borrowerName: row.borrowerName,
+        phone: row.phone,
+        address: row.address,
+        collectionType: String(row.collectionType || ''),
+        scheduleLabel: row.scheduleLabel || '',
+        loanAmount: Number(row.loanAmount || 0),
+        installmentAmount: Number(row.installmentAmount || 0),
+        currentBalance: Number(row.currentBalance || 0),
+        remaining: Number(row.remaining || 0),
+        paidCount: Number(row.paidCount || 0),
+        installmentCount: Number(row.installmentCount || 0),
+        issueDate: fmtDate(row.issueDate),
+      })),
+    });
+  };
 
   const openBorrower = (row: TrackerLoan) => {
     const q = new URLSearchParams();
@@ -180,20 +234,52 @@ const LoanTrackerPage: React.FC = () => {
     }
     setSaving(true);
     try {
-      await loanApi.collect(selected.id, {
+      const saved = loanData<{
+        remaining: number;
+        paidCount: number;
+        closed: boolean;
+      }>(await loanApi.collect(selected.id, {
         amount: value,
         collectedOn,
         notes: notes.trim(),
-      });
+      }));
       toast.success(`Collected ₹${money(value)} from ${selected.borrowerName}`);
       const list = await load(type, term);
-      const updated = list.find((row) => row.id === selected.id);
-      if (updated && !updated.closed) {
-        await openCollect(updated);
-      } else {
-        setSelected(null);
-        setHistory([]);
+      const updated = list.find((row) => row.id === selected.id) || selected;
+      let payments = history;
+      try {
+        const hist = await loanApi.collections(selected.id);
+        payments = loanData<CollectionRow[]>(hist) || [];
+      } catch {
+        payments = [
+          ...history,
+          { id: Date.now(), amount: value, collectedOn, notes: notes.trim() },
+        ];
       }
+      setReceipt({
+        loanNo: loanIdOf(updated),
+        borrowerName: updated.borrowerName,
+        phone: updated.phone,
+        address: updated.address,
+        scheduleLabel: updated.scheduleLabel || updated.collectionType,
+        loanAmount: Number(updated.loanAmount || 0),
+        installmentAmount: Number(updated.installmentAmount || 0),
+        installmentCount: Number(updated.installmentCount || 0),
+        paidCount: Number(saved.paidCount ?? updated.paidCount ?? 0),
+        paidAmount: Number(updated.paidAmount || 0),
+        totalAmount: Number(updated.totalAmount || 0),
+        remaining: Number(saved.remaining ?? updated.remaining ?? 0),
+        issueDate: updated.issueDate,
+        nextDueDate: updated.nextDueDate,
+        closed: Boolean(saved.closed ?? updated.closed),
+        paidNow: value,
+        collectedOn,
+        paymentNotes: notes.trim(),
+        payments,
+      });
+      setSelected(null);
+      setHistory([]);
+      setNotes('');
     } catch (err) {
       toast.error(loanError(err, 'Could not save collection'));
     } finally {
@@ -208,18 +294,35 @@ const LoanTrackerPage: React.FC = () => {
     return '';
   };
 
+  const emptyLabel = busy
+    ? 'Loading…'
+    : status === 'today'
+      ? 'No EMI due today'
+      : status === 'closed'
+        ? 'No closed loans'
+        : 'No open loans';
+
   return (
-    <div className="mst-page loan-tracker">
-      <div className="prd-head">
-        <h2 className="mst-title"><i className="fas fa-calendar-check" /> Loan Tracker</h2>
-        <div className="prd-head-actions">
-          <div className="loan-filters">
+    <div className={`mst-page loan-tracker${status === 'today' ? ' is-today-list' : ''}`}>
+      {receipt ? (
+        <LoanCollectionPrint data={receipt} onClose={() => setReceipt(null)} />
+      ) : null}
+      {todayPrint ? (
+        <LoanTodayListPrint data={todayPrint} onClose={() => setTodayPrint(null)} />
+      ) : null}
+      <div className="loan-toolbar no-print">
+        <div className="loan-toolbar-main">
+          <h2 className="mst-title"><i className="fas fa-calendar-check" /> Loan Tracker</h2>
+          <div className="loan-seg" role="tablist" aria-label="Loan status">
+            <button type="button" className={status === 'open' ? 'on' : ''} onClick={() => setStatus('open')}>
+              Open
+            </button>
             <button
               type="button"
-              className={status === 'open' ? 'on' : ''}
-              onClick={() => setStatus('open')}
+              className={`today-tab${status === 'today' ? ' on' : ''}`}
+              onClick={() => setStatus('today')}
             >
-              Open
+              Today{counts.today ? ` (${counts.today})` : ''}
             </button>
             <button
               type="button"
@@ -229,7 +332,7 @@ const LoanTrackerPage: React.FC = () => {
               Closed
             </button>
           </div>
-          <div className="loan-filters">
+          <div className="loan-seg" role="tablist" aria-label="Collection type">
             {FILTERS.map((item) => (
               <button
                 key={item.id}
@@ -241,23 +344,39 @@ const LoanTrackerPage: React.FC = () => {
               </button>
             ))}
           </div>
-          <div className="mst-search prd-search">
+        </div>
+        <div className="loan-toolbar-side">
+          {status === 'today' ? (
+            <button
+              type="button"
+              className="mst-btn mst-btn-outline"
+              onClick={printTodayList}
+              disabled={busy || visible.length === 0}
+            >
+              <i className="fas fa-print" /> Print list
+            </button>
+          ) : null}
+          <div className="mst-search loan-toolbar-search">
             <i className="fas fa-search" />
             <input
               className="mst-inp"
               value={term}
-              placeholder="Search name or phone"
+              placeholder="Search name, phone or loan ID"
               onChange={(e) => setTerm(e.target.value)}
             />
           </div>
         </div>
       </div>
 
-      <div className="loan-stats">
-        <div className="loan-stat today">
+      <div className="loan-stats no-print">
+        <button
+          type="button"
+          className={`loan-stat today${status === 'today' ? ' is-on' : ''}`}
+          onClick={() => setStatus('today')}
+        >
           <span>Today EMI</span>
           <strong>{counts.today}</strong>
-        </div>
+        </button>
         <div className="loan-stat overdue">
           <span>Overdue</span>
           <strong>{counts.overdue}</strong>
@@ -274,27 +393,82 @@ const LoanTrackerPage: React.FC = () => {
 
       <div className="mst-card">
         <div className="mst-table-wrap">
-          <table className="mst-table mst-mobile-cards">
+          <table className={`mst-table mst-mobile-cards${status === 'today' ? ' mst-table-wide loan-today-table' : ''}`}>
             <thead>
-              <tr>
-                <th className="act">{status === 'closed' ? 'Paid' : 'Collect'}</th>
-                <th>Borrower</th>
-                <th>Type</th>
-                <th>{status === 'closed' ? 'Last EMI' : 'Next EMI'}</th>
-                <th className="num">EMI</th>
-                <th>Paid</th>
-                <th className="num">Remaining</th>
-                <th>Status</th>
-              </tr>
+              {status === 'today' ? (
+                <tr>
+                  <th className="num loan-serial">#</th>
+                  <th className="act no-print">Collect</th>
+                  <th>Borrower</th>
+                  <th>Phone</th>
+                  <th>Address</th>
+                  <th>Type</th>
+                  <th>Issue</th>
+                  <th className="num">Loan</th>
+                  <th className="num">EMI</th>
+                  <th className="num">Due today</th>
+                  <th className="num">Remaining</th>
+                  <th>Paid</th>
+                </tr>
+              ) : (
+                <tr>
+                  <th className="act">{status === 'closed' ? 'Paid' : 'Collect'}</th>
+                  <th>Borrower</th>
+                  <th>Type</th>
+                  <th>{status === 'closed' ? 'Last EMI' : 'Next EMI'}</th>
+                  <th className="num">EMI</th>
+                  <th>Paid</th>
+                  <th className="num">Remaining</th>
+                  <th>Status</th>
+                </tr>
+              )}
             </thead>
             <tbody>
               {visible.length === 0 ? (
                 <tr>
-                  <td className="mst-empty" colSpan={8}>
-                    {busy ? 'Loading…' : status === 'closed' ? 'No closed loans' : 'No open loans'}
+                  <td className="mst-empty" colSpan={status === 'today' ? 12 : 8}>
+                    {emptyLabel}
                   </td>
                 </tr>
-              ) : visible.map((row) => (
+              ) : status === 'today' ? visible.map((row, index) => (
+                <tr
+                  key={row.id}
+                  className="mst-click-row"
+                  onClick={() => openBorrower(row)}
+                >
+                  <td className="num loan-serial" data-label="#">{index + 1}</td>
+                  <td className="act no-print" data-label="Collect">
+                    <button
+                      type="button"
+                      className="mst-btn mst-btn-green"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openCollect(row);
+                      }}
+                    >
+                      Collect
+                    </button>
+                  </td>
+                  <td data-role="title" data-label="Borrower" className="loan-name">
+                    <strong>{row.borrowerName}</strong>
+                    <div className="loan-sub">{loanIdOf(row)}</div>
+                  </td>
+                  <td className="loan-phone" data-label="Phone">{row.phone || '—'}</td>
+                  <td data-label="Address" className="loan-address">{row.address || '—'}</td>
+                  <td className="loan-type" data-label="Type">
+                    <strong>{String(row.collectionType || '').replace(/^\w/, (c) => c.toUpperCase())}</strong>
+                    {row.scheduleLabel ? <div className="loan-sub">{row.scheduleLabel.replace(/\s·\s(Daily|Weekly|Monthly)$/i, '')}</div> : null}
+                  </td>
+                  <td className="loan-date" data-label="Issue">{fmtDate(row.issueDate)}</td>
+                  <td className="num" data-label="Loan">₹{money(row.loanAmount)}</td>
+                  <td className="num" data-label="EMI">₹{money(row.installmentAmount)}</td>
+                  <td className="num" data-label="Due today">₹{money(row.currentBalance)}</td>
+                  <td className="num" data-label="Remaining">₹{money(row.remaining)}</td>
+                  <td className="loan-paid" data-label="Paid">
+                    {row.paidCount}/{row.installmentCount}
+                  </td>
+                </tr>
+              )) : visible.map((row) => (
                 <tr
                   key={row.id}
                   className={`mst-click-row ${rowClass(row)}`.trim()}
@@ -318,7 +492,7 @@ const LoanTrackerPage: React.FC = () => {
                   </td>
                   <td data-role="title" data-label="Borrower" className="loan-name">
                     <strong>{row.borrowerName}</strong>
-                    <div className="loan-sub">{row.phone}</div>
+                    <div className="loan-sub">{row.phone} · {loanIdOf(row)}</div>
                   </td>
                   <td data-label="Type">{row.scheduleLabel || row.collectionType}</td>
                   <td data-label="Next EMI">
@@ -341,6 +515,20 @@ const LoanTrackerPage: React.FC = () => {
                 </tr>
               ))}
             </tbody>
+            {status === 'today' && visible.length > 0 ? (
+              <tfoot>
+                <tr className="loan-today-total">
+                  <td className="num loan-serial">{visible.length}</td>
+                  <td className="no-print" />
+                  <td colSpan={5}><strong>Total</strong></td>
+                  <td className="num">₹{money(todayTotals.loan)}</td>
+                  <td className="num">₹{money(todayTotals.emi)}</td>
+                  <td className="num">₹{money(todayTotals.due)}</td>
+                  <td className="num">₹{money(todayTotals.remaining)}</td>
+                  <td />
+                </tr>
+              </tfoot>
+            ) : null}
           </table>
         </div>
       </div>
@@ -356,7 +544,7 @@ const LoanTrackerPage: React.FC = () => {
               <div className="loan-collect-head">
                 <div>
                   <strong>{selected.borrowerName}</strong>
-                  <div className="loan-sub">{selected.phone} · Loan #{selected.id}</div>
+                  <div className="loan-sub">{selected.phone} · {loanIdOf(selected)}</div>
                 </div>
                 <span className={`loan-status ${(selected.status || '').toLowerCase()}`}>{statusLabel(selected)}</span>
               </div>

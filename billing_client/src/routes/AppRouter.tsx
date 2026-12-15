@@ -21,7 +21,7 @@ const LoanTrackerPage = lazy(() => import('../billing/pages/loans/LoanTrackerPag
 const BorrowerReportPage = lazy(() => import('../billing/pages/loans/BorrowerReportPage'));
 const LoanDateReportPage = lazy(() => import('../billing/pages/loans/LoanDateReportPage'));
 const PaymentHistoryPage = lazy(() => import('../billing/pages/loans/PaymentHistoryPage'));
-const NoAccessPage = lazy(() => import('../billing/pages/PlaceholderPage'));
+const DashboardPage = lazy(() => import('../billing/pages/loans/DashboardPage'));
 
 const guard = (element: ReactElement) => <AuthGuard component={element} />;
 
@@ -41,7 +41,7 @@ const AppRouter = () => {
           >
             <Route path="/app" element={<BillingLayout />}>
               <Route path="users/change-password" element={<ChangePasswordPage />} />
-              <Route path="home" element={<NoAccessPage />} />
+              <Route path="home" element={<DashboardPage />} />
               <Route element={<ModuleAccessGuard />}>
                 <Route path="loans/new" element={<NewLoanApplicationPage />} />
                 <Route path="loans/tracker" element={<LoanTrackerPage />} />

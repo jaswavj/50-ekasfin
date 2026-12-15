@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { loanApi, loanData, loanError } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
+import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
 import '../master/Master.css';
 import './Loan.css';
 import LoanOverlay from './LoanOverlay';
 
 type Borrower = {
   id: number;
+  loanNo?: string;
   name: string;
   phone: string;
   address: string;
@@ -27,6 +29,7 @@ type CollectionRow = {
 
 type LoanDetail = {
   id: number;
+  loanNo?: string;
   borrowerName: string;
   phone: string;
   address: string;
@@ -85,6 +88,21 @@ const fmtDate = (iso?: string) => {
   return y && m && d ? `${d}-${m}-${y}` : iso;
 };
 
+const lastCollectionDate = (issueDate: string, collectionType: string, count: number) => {
+  if (!issueDate || count < 1) return '—';
+  const start = new Date(`${issueDate}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return fmtDate(issueDate);
+  const end = new Date(start);
+  const type = (collectionType || '').toLowerCase();
+  if (type === 'weekly') end.setDate(end.getDate() + (count - 1) * 7);
+  else if (type === 'monthly') end.setMonth(end.getMonth() + (count - 1));
+  else end.setDate(end.getDate() + (count - 1));
+  const y = end.getFullYear();
+  const m = String(end.getMonth() + 1).padStart(2, '0');
+  const d = String(end.getDate()).padStart(2, '0');
+  return fmtDate(`${y}-${m}-${d}`);
+};
+
 const statusLabel = (row: LoanDetail) => {
   if (row.closed || row.status === 'CLOSED') return 'Closed';
   if (row.todayDue || row.status === 'TODAY') return 'Today';
@@ -109,6 +127,7 @@ const BorrowerReportPage: React.FC = () => {
   const [report, setReport] = useState<Report | null>(null);
   const [tab, setTab] = useState<'loans' | 'history'>('loans');
   const [selected, setSelected] = useState<LoanDetail | null>(null);
+  const [loanPrint, setLoanPrint] = useState<LoanPrintData | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const searchSeq = useRef(0);
 
@@ -179,7 +198,7 @@ const BorrowerReportPage: React.FC = () => {
     e.preventDefault();
     const q = term.trim();
     if (!q) {
-      toast.warning('Type a name or phone number');
+      toast.warning('Type a name, phone or loan ID');
       return;
     }
     if (suggestions.length === 1) {
@@ -200,12 +219,38 @@ const BorrowerReportPage: React.FC = () => {
 
   const closeLoan = () => setSelected(null);
 
+  const printLoan = (loan: LoanDetail) => {
+    if (!report) return;
+    setLoanPrint({
+      loanNo: loanIdOf(loan),
+      name: report.name || loan.borrowerName,
+      phone: report.phone || loan.phone,
+      address: loan.address || report.address,
+      idType: loan.idType || report.idType,
+      idNo: loan.idNo || report.idNo,
+      nomineeName: loan.nomineeName || '',
+      nomineePhone: loan.nomineePhone || '',
+      nomineeAddress: loan.nomineeAddress || '',
+      loanAmount: Number(loan.loanAmount || 0),
+      collectionType: String(loan.collectionType || '').replace(/^\w/, (c) => c.toUpperCase()),
+      collectionDayLabel: loan.scheduleLabel || '',
+      installmentCount: Number(loan.installmentCount || 0),
+      installmentAmount: Number(loan.installmentAmount || 0),
+      totalAmount: Number(loan.totalAmount || 0),
+      profitAmount: Number(loan.profitAmount || 0),
+      issueDate: fmtDate(loan.issueDate),
+      lastDate: lastCollectionDate(loan.issueDate, loan.collectionType, Number(loan.installmentCount || 0)),
+      notes: loan.notes || '',
+    });
+  };
+
   const payments = useMemo(() => {
     if (!report) return [];
     const rows = report.loans.flatMap((loan) =>
       (loan.collections || []).map((item) => ({
         ...item,
         loanId: loan.id,
+        loanNo: loan.loanNo,
         scheduleLabel: loan.scheduleLabel || loan.collectionType,
       }))
     );
@@ -229,6 +274,9 @@ const BorrowerReportPage: React.FC = () => {
 
   return (
     <div className="mst-page loan-report">
+      {loanPrint ? (
+        <LoanApplicationPrint data={loanPrint} onClose={() => setLoanPrint(null)} />
+      ) : null}
       <div className="prd-head br-head">
         <h2 className="mst-title"><i className="fas fa-id-card" /> Borrower Report</h2>
         <form className="br-search" onSubmit={onSearchSubmit} ref={boxRef}>
@@ -237,7 +285,7 @@ const BorrowerReportPage: React.FC = () => {
               className="mst-inp"
               value={term}
               autoComplete="off"
-              placeholder="Search name or phone"
+              placeholder="Search name, phone or loan ID"
               onChange={(e) => {
                 setTerm(e.target.value);
                 searchBorrowers(e.target.value);
@@ -248,7 +296,7 @@ const BorrowerReportPage: React.FC = () => {
               <div className="rpt-suggest">
                 {suggestions.map((row) => (
                   <button key={row.id} type="button" onClick={() => pickBorrower(row)}>
-                    <span>{row.name} · {row.phone}</span>
+                    <span>{row.name} · {row.phone}{row.loanNo ? ` · ${row.loanNo}` : ''}</span>
                     {row.idNo ? <em className="rpt-suggest-tag">{row.idType} {row.idNo}</em> : null}
                   </button>
                 ))}
@@ -291,7 +339,7 @@ const BorrowerReportPage: React.FC = () => {
             </div>
           </section>
 
-          <div className="loan-filters br-tabs">
+          <div className="loan-seg br-tabs">
             <button type="button" className={tab === 'loans' ? 'on' : ''} onClick={() => setTab('loans')}>
               Loans
             </button>
@@ -329,7 +377,7 @@ const BorrowerReportPage: React.FC = () => {
                       onClick={() => setSelected(loan)}
                     >
                       <td data-role="title" data-label="Loan" className="loan-name">
-                        <strong>#{loan.id}</strong>
+                        <strong>{loanIdOf(loan)}</strong>
                         <div className="loan-sub">{fmtDate(loan.issueDate)}</div>
                       </td>
                       <td data-label="Type">{loan.scheduleLabel || loan.collectionType}</td>
@@ -380,7 +428,7 @@ const BorrowerReportPage: React.FC = () => {
                     >
                       <td data-role="title" data-label="Date"><strong>{fmtDate(item.collectedOn)}</strong></td>
                       <td data-label="Loan">
-                        <strong>#{item.loanId}</strong>
+                        <strong>{loanIdOf(item)}</strong>
                         <div className="loan-sub">{item.scheduleLabel || '—'}</div>
                       </td>
                       <td className="num" data-label="Amount">₹{money(item.amount)}</td>
@@ -406,11 +454,18 @@ const BorrowerReportPage: React.FC = () => {
           <div className="loan-modal loan-detail-modal" onClick={(e) => e.stopPropagation()}>
             <div className="ld-head">
               <div>
-                <em>Loan #{selected.id}</em>
+                <em>{loanIdOf(selected)}</em>
                 <h3>{selected.scheduleLabel || selected.collectionType}</h3>
                 <p>Issued {fmtDate(selected.issueDate)}</p>
               </div>
               <div className="ld-head-actions">
+                <button
+                  type="button"
+                  className="mst-btn mst-btn-outline"
+                  onClick={() => printLoan(selected)}
+                >
+                  <i className="fas fa-print" /> Print
+                </button>
                 <span className={`loan-status ${(selected.status || '').toLowerCase()}`}>{statusLabel(selected)}</span>
                 <button type="button" className="ld-close" onClick={closeLoan} aria-label="Close">
                   <i className="fas fa-times" />

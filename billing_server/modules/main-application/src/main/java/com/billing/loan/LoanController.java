@@ -53,12 +53,22 @@ public class LoanController {
         return ok(loanService.dateReport(from, to));
     }
 
+    @GetMapping("/dashboard")
+    public ResponseDO dashboard(
+            @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to
+    ) {
+        return ok(loanService.dashboard(from, to));
+    }
+
     @GetMapping("/payments")
     public ResponseDO payments(
             @RequestParam(defaultValue = "") String term,
-            @RequestParam(required = false) Long borrowerId
+            @RequestParam(required = false) Long borrowerId,
+            @RequestParam(defaultValue = "") String from,
+            @RequestParam(defaultValue = "") String to
     ) {
-        return ok(loanService.paymentHistory(term, borrowerId));
+        return ok(loanService.paymentHistory(term, borrowerId, from, to));
     }
 
     @GetMapping("/{id}/collections")

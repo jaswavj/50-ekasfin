@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { loanApi, loanData, loanError } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import { routerPathNames } from '../../../routes/routerPathNames';
+import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
+import LoanDateReportPrint from './LoanDateReportPrint';
 import '../master/Master.css';
 import './Loan.css';
 
 type LoanRow = {
   id: number;
+  loanNo?: string;
   borrowerId: number;
   borrowerName: string;
   phone: string;
@@ -61,6 +64,21 @@ const fmtDate = (iso?: string) => {
   return y && m && d ? `${d}-${m}-${y}` : iso;
 };
 
+const lastCollectionDate = (issueDate: string, collectionType: string, count: number) => {
+  if (!issueDate || count < 1) return '—';
+  const start = new Date(`${issueDate}T00:00:00`);
+  if (Number.isNaN(start.getTime())) return fmtDate(issueDate);
+  const end = new Date(start);
+  const type = (collectionType || '').toLowerCase();
+  if (type === 'weekly') end.setDate(end.getDate() + (count - 1) * 7);
+  else if (type === 'monthly') end.setMonth(end.getMonth() + (count - 1));
+  else end.setDate(end.getDate() + (count - 1));
+  const y = end.getFullYear();
+  const m = String(end.getMonth() + 1).padStart(2, '0');
+  const d = String(end.getDate()).padStart(2, '0');
+  return fmtDate(`${y}-${m}-${d}`);
+};
+
 const statusLabel = (row: LoanRow) => {
   if (row.closed || row.status === 'CLOSED') return 'Closed';
   if (row.todayDue || row.status === 'TODAY') return 'Today';
@@ -74,6 +92,8 @@ const LoanDateReportPage: React.FC = () => {
   const [toDate, setToDate] = useState(todayIso());
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<DateReport | null>(null);
+  const [printing, setPrinting] = useState(false);
+  const [loanPrint, setLoanPrint] = useState<LoanPrintData | null>(null);
 
   const load = useCallback(async (from: string, to: string) => {
     if (!from || !to) {
@@ -105,6 +125,73 @@ const LoanDateReportPage: React.FC = () => {
     load(fromDate, toDate);
   };
 
+  const printLoan = async (row: LoanRow) => {
+    setBusy(true);
+    try {
+      const res = await loanApi.borrowerReport(row.borrowerId, row.phone);
+      const detail = loanData<{
+        name: string;
+        phone: string;
+        address: string;
+        idType: string;
+        idNo: string;
+        loans: Array<{
+          id: number;
+          loanNo?: string;
+          borrowerName: string;
+          phone: string;
+          address: string;
+          idType: string;
+          idNo: string;
+          nomineeName: string;
+          nomineePhone: string;
+          nomineeAddress: string;
+          notes: string;
+          collectionType: string;
+          scheduleLabel: string;
+          loanAmount: number;
+          installmentAmount: number;
+          installmentCount: number;
+          totalAmount: number;
+          profitAmount: number;
+          issueDate: string;
+          nextDueDate: string;
+        }>;
+      }>(res);
+      const loan = (detail.loans || []).find((item) => item.id === row.id) || detail.loans?.[0];
+      if (!loan) {
+        toast.warning('Could not load loan details for print');
+        return;
+      }
+      setPrinting(false);
+      setLoanPrint({
+        loanNo: loanIdOf(loan),
+        name: detail.name || loan.borrowerName,
+        phone: detail.phone || loan.phone,
+        address: loan.address || detail.address,
+        idType: loan.idType || detail.idType,
+        idNo: loan.idNo || detail.idNo,
+        nomineeName: loan.nomineeName || '',
+        nomineePhone: loan.nomineePhone || '',
+        nomineeAddress: loan.nomineeAddress || '',
+        loanAmount: Number(loan.loanAmount || 0),
+        collectionType: String(loan.collectionType || '').replace(/^\w/, (c) => c.toUpperCase()),
+        collectionDayLabel: loan.scheduleLabel || '',
+        installmentCount: Number(loan.installmentCount || 0),
+        installmentAmount: Number(loan.installmentAmount || 0),
+        totalAmount: Number(loan.totalAmount || 0),
+        profitAmount: Number(loan.profitAmount || 0),
+        issueDate: fmtDate(loan.issueDate),
+        lastDate: lastCollectionDate(loan.issueDate, loan.collectionType, Number(loan.installmentCount || 0)),
+        notes: loan.notes || '',
+      });
+    } catch (err) {
+      toast.error(loanError(err, 'Could not print loan'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openBorrower = (row: LoanRow) => {
     const q = new URLSearchParams();
     if (row.borrowerId) q.set('borrowerId', String(row.borrowerId));
@@ -115,6 +202,12 @@ const LoanDateReportPage: React.FC = () => {
 
   return (
     <div className="mst-page loan-tracker">
+      {loanPrint ? (
+        <LoanApplicationPrint data={loanPrint} onClose={() => setLoanPrint(null)} />
+      ) : null}
+      {printing && report ? (
+        <LoanDateReportPrint data={report} onClose={() => setPrinting(false)} />
+      ) : null}
       <h2 className="mst-title"><i className="fas fa-list-alt" /> Loan Report</h2>
       <form className="mst-card loan-date-filter" onSubmit={onSubmit}>
         <div className="mst-card-h">Issue date</div>
@@ -129,6 +222,14 @@ const LoanDateReportPage: React.FC = () => {
           </div>
           <button type="submit" className="mst-btn mst-btn-primary" disabled={busy}>
             {busy ? 'Loading…' : 'Show report'}
+          </button>
+          <button
+            type="button"
+            className="mst-btn mst-btn-outline"
+            disabled={busy || !report || report.loans.length === 0}
+            onClick={() => setPrinting(true)}
+          >
+            <i className="fas fa-print" /> Print A4
           </button>
         </div>
       </form>
@@ -166,13 +267,14 @@ const LoanDateReportPage: React.FC = () => {
                     <th className="num">Paid</th>
                     <th className="num">Balance</th>
                     <th>Status</th>
+                    <th className="act">Print</th>
                     <th className="act">Details</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.loans.length === 0 ? (
                     <tr>
-                      <td className="mst-empty" colSpan={8}>
+                      <td className="mst-empty" colSpan={9}>
                         {busy ? 'Loading…' : 'No loans in this date range'}
                       </td>
                     </tr>
@@ -180,7 +282,7 @@ const LoanDateReportPage: React.FC = () => {
                     <tr key={row.id} className="mst-click-row" onClick={() => openBorrower(row)}>
                       <td data-role="title" data-label="Borrower" className="loan-name">
                         <strong>{row.borrowerName}</strong>
-                        <div className="loan-sub">{row.phone} · Loan #{row.id}</div>
+                        <div className="loan-sub">{row.phone} · {loanIdOf(row)}</div>
                       </td>
                       <td data-label="Issue date">{fmtDate(row.issueDate)}</td>
                       <td data-label="Type">{row.scheduleLabel || row.collectionType}</td>
@@ -189,6 +291,19 @@ const LoanDateReportPage: React.FC = () => {
                       <td className="num" data-label="Balance">₹{money(row.remaining)}</td>
                       <td data-label="Status">
                         <span className={`loan-status ${(row.status || '').toLowerCase()}`}>{statusLabel(row)}</span>
+                      </td>
+                      <td className="act" data-label="Print">
+                        <button
+                          type="button"
+                          className="mst-btn mst-btn-outline"
+                          disabled={busy}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            printLoan(row);
+                          }}
+                        >
+                          <i className="fas fa-print" /> Print
+                        </button>
                       </td>
                       <td className="act" data-label="Details">
                         <button

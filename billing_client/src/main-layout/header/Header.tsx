@@ -11,7 +11,6 @@ import { useDispatch, useSelector } from 'react-redux'
 import { Link } from 'react-router-dom'
 import { RootState } from '../../state/store'
 import { useSidebar } from '../../context/SidebarContext'
-import { defaultAppPath } from '../../billing/config/menu.config'
 import { authLogout } from '../../login/components/state/loginSlice'
 import { routerPathNames } from '../../routes/routerPathNames'
 import billingConfig, { hardNavigate } from '../../billingConfig'
@@ -72,7 +71,7 @@ const Header = () => {
                     >
                         <FontAwesomeIcon icon={faBars} />
                     </button>
-                    <Link to={defaultAppPath(loginData?.moduleIds)} className="header-brand" title="Home">
+                    <Link to={routerPathNames.home} className="header-brand" title="Home">
                         {billingConfig.appName}
                     </Link>
                     {branchLabel ? (

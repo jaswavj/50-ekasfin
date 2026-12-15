@@ -115,6 +115,7 @@ DROP TABLE IF EXISTS `loans`;
 
 CREATE TABLE `loans` (
   `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `loan_no` varchar(32) DEFAULT NULL,
   `borrower_id` int NOT NULL,
   `borrower_name` varchar(255) NOT NULL,
   `phone` varchar(32) NOT NULL,
@@ -136,6 +137,7 @@ CREATE TABLE `loans` (
   `branch_id` int DEFAULT NULL,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_loan_no` (`loan_no`),
   KEY `idx_loan_borrower` (`borrower_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 

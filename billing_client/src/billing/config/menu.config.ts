@@ -121,6 +121,12 @@ export const moduleIdForPath = (pathname: string): number | null => {
 
 export const billingMenuConfig: MenuItemConfig[] = [
   {
+    id: 'dashboard',
+    name: 'Dashboard',
+    icon: 'fas fa-chart-line',
+    url: routerPathNames.home,
+  },
+  {
     id: 'loan-application',
     name: 'New Loan Application',
     icon: 'fas fa-file-signature',

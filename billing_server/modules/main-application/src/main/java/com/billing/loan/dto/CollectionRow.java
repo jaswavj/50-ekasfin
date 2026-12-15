@@ -6,6 +6,7 @@ import lombok.Data;
 public class CollectionRow {
     private Long id;
     private Long loanId;
+    private String loanNo;
     private Long borrowerId;
     private String borrowerName;
     private String phone;
