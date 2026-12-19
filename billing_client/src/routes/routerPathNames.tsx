@@ -16,4 +16,14 @@ export const routerPathNames = {
   admin: {
     companyDetails: '/app/admin/company-details',
   },
+  accounts: {
+    banks: '/app/accounts/banks',
+    expense: '/app/accounts/expense',
+    cashDeposit: '/app/accounts/cash-deposit',
+    transfer: '/app/accounts/transfer',
+    cashBook: '/app/accounts/cash-book',
+    bankBook: '/app/accounts/bank-book',
+    ledger: '/app/accounts/ledger',
+    dayEnd: '/app/accounts/day-end',
+  },
 };

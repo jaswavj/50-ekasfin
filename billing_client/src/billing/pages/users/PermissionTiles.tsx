@@ -15,7 +15,7 @@ export const permIcon = (name: string) => {
   if (n.includes('stock')) return 'fas fa-boxes';
   if (n.includes('user')) return 'fas fa-user-shield';
   if (n.includes('invent')) return 'fas fa-warehouse';
-  if (n.includes('account')) return 'fas fa-file-alt';
+  if (n.includes('account')) return 'fas fa-university';
   if (n.includes('admin')) return 'fas fa-cog';
   if (n.includes('stat')) return 'fas fa-chart-pie';
   if (n.includes('credit')) return 'fas fa-money-check-alt';
@@ -34,7 +34,11 @@ export const permIcon = (name: string) => {
   if (n.includes('borrower')) return 'fas fa-id-card';
   if (n.includes('payment') || n.includes('history')) return 'fas fa-receipt';
   if (n.includes('report')) return 'fas fa-list-alt';
-  if (n.includes('tracker')) return 'fas fa-calendar-check';
+  if (n.includes('collection sheet') || n.includes('tracker')) return 'fas fa-calendar-check';
+  if (n.includes('bank')) return 'fas fa-landmark';
+  if (n.includes('ledger')) return 'fas fa-balance-scale';
+  if (n.includes('cash book') || n.includes('day end')) return 'fas fa-book';
+  if (n.includes('deposit') || n.includes('transfer')) return 'fas fa-exchange-alt';
   if (n.includes('loan')) return 'fas fa-file-signature';
   return 'fas fa-shield-alt';
 };

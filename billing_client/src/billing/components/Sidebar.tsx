@@ -12,7 +12,7 @@ const Sidebar: React.FC = () => {
   const { mobileOpen, closeMobileSidebar, collapsed } = useSidebar();
   const moduleIds = useSelector((s: RootState) => s.loginData.moduleIds || []);
   const userId = Number(useSelector((s: RootState) => s.loginData.id)) || 0;
-  const menus = filterMenuByModules(billingMenuConfig, moduleIds, userId); // includes payment history
+  const menus = filterMenuByModules(billingMenuConfig, moduleIds, userId); // includes accounts menu
   const [expandedMenuId, setExpandedMenuIds] = useState<string[]>([]);
   const setExpandedMenuId = (id: string | null) => {
     if (!id) return;

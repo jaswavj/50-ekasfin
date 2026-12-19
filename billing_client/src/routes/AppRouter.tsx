@@ -22,6 +22,14 @@ const BorrowerReportPage = lazy(() => import('../billing/pages/loans/BorrowerRep
 const LoanDateReportPage = lazy(() => import('../billing/pages/loans/LoanDateReportPage'));
 const PaymentHistoryPage = lazy(() => import('../billing/pages/loans/PaymentHistoryPage'));
 const DashboardPage = lazy(() => import('../billing/pages/loans/DashboardPage'));
+const BankMasterPage = lazy(() => import('../billing/pages/accounts/BankMasterPage'));
+const ExpenseEntryPage = lazy(() => import('../billing/pages/accounts/ExpenseEntryPage'));
+const CashDepositPage = lazy(() => import('../billing/pages/accounts/CashDepositPage'));
+const BankTransferPage = lazy(() => import('../billing/pages/accounts/BankTransferPage'));
+const CashBookPage = lazy(() => import('../billing/pages/accounts/CashBookPage'));
+const BankBookPage = lazy(() => import('../billing/pages/accounts/BankBookPage'));
+const LedgerPage = lazy(() => import('../billing/pages/accounts/LedgerPage'));
+const DayEndPage = lazy(() => import('../billing/pages/accounts/DayEndPage'));
 
 const guard = (element: ReactElement) => <AuthGuard component={element} />;
 
@@ -48,6 +56,14 @@ const AppRouter = () => {
                 <Route path="loans/report" element={<BorrowerReportPage />} />
                 <Route path="loans/date-report" element={<LoanDateReportPage />} />
                 <Route path="loans/payments" element={<PaymentHistoryPage />} />
+                <Route path="accounts/banks" element={<BankMasterPage />} />
+                <Route path="accounts/expense" element={<ExpenseEntryPage />} />
+                <Route path="accounts/cash-deposit" element={<CashDepositPage />} />
+                <Route path="accounts/transfer" element={<BankTransferPage />} />
+                <Route path="accounts/cash-book" element={<CashBookPage />} />
+                <Route path="accounts/bank-book" element={<BankBookPage />} />
+                <Route path="accounts/ledger" element={<LedgerPage />} />
+                <Route path="accounts/day-end" element={<DayEndPage />} />
                 <Route path="users/create" element={<CreateUserPage />} />
                 <Route path="users/permission" element={<ModulePermissionPage />} />
                 <Route path="admin/company-details" element={<CompanyDetailsPage />} />

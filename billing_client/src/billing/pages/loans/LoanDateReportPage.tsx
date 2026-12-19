@@ -4,7 +4,10 @@ import { toast } from 'react-toastify';
 import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import { routerPathNames } from '../../../routes/routerPathNames';
 import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
+import LoanConfirm from './LoanConfirm';
 import LoanDateReportPrint from './LoanDateReportPrint';
+import LoanDocuments from './LoanDocuments';
+import LoanOverlay from './LoanOverlay';
 import '../master/Master.css';
 import './Loan.css';
 
@@ -94,6 +97,9 @@ const LoanDateReportPage: React.FC = () => {
   const [report, setReport] = useState<DateReport | null>(null);
   const [printing, setPrinting] = useState(false);
   const [loanPrint, setLoanPrint] = useState<LoanPrintData | null>(null);
+  const [pending, setPending] = useState<LoanRow | null>(null);
+  const [docsLoan, setDocsLoan] = useState<LoanRow | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async (from: string, to: string) => {
     if (!from || !to) {
@@ -192,6 +198,22 @@ const LoanDateReportPage: React.FC = () => {
     }
   };
 
+  const cancelLoan = async () => {
+    if (!pending) return;
+    setCancelling(true);
+    try {
+      const res = await loanApi.cancelLoan(pending.id);
+      loanData(res);
+      toast.success(`Cancelled ${loanIdOf(pending)} for ${pending.borrowerName}`);
+      setPending(null);
+      await load(fromDate, toDate);
+    } catch (err) {
+      toast.error(loanError(err, 'Could not cancel this loan'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const openBorrower = (row: LoanRow) => {
     const q = new URLSearchParams();
     if (row.borrowerId) q.set('borrowerId', String(row.borrowerId));
@@ -207,6 +229,39 @@ const LoanDateReportPage: React.FC = () => {
       ) : null}
       {printing && report ? (
         <LoanDateReportPrint data={report} onClose={() => setPrinting(false)} />
+      ) : null}
+      {docsLoan ? (
+        <LoanOverlay onClose={() => setDocsLoan(null)}>
+          <div className="loan-modal loan-detail-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ld-head">
+              <div>
+                <em>{loanIdOf(docsLoan)}</em>
+                <h3>{docsLoan.borrowerName}</h3>
+                <p>{docsLoan.phone}</p>
+              </div>
+              <button type="button" className="ld-close" onClick={() => setDocsLoan(null)} aria-label="Close">
+                <i className="fas fa-times" />
+              </button>
+            </div>
+            <div className="ld-body">
+              <LoanDocuments loanId={docsLoan.id} />
+            </div>
+          </div>
+        </LoanOverlay>
+      ) : null}
+      {pending ? (
+        <LoanConfirm
+          title="Cancel this loan?"
+          message={
+            Number(pending.paidAmount || 0) > 0
+              ? `Cancel ${loanIdOf(pending)} for ${pending.borrowerName}? This will also remove ₹${money(pending.paidAmount)} in collections.`
+              : `Cancel ${loanIdOf(pending)} for ${pending.borrowerName}? This loan entry will be removed.`
+          }
+          confirmLabel="Cancel loan"
+          busy={cancelling}
+          onKeep={() => setPending(null)}
+          onConfirm={cancelLoan}
+        />
       ) : null}
       <h2 className="mst-title"><i className="fas fa-list-alt" /> Loan Report</h2>
       <form className="mst-card loan-date-filter" onSubmit={onSubmit}>
@@ -268,13 +323,15 @@ const LoanDateReportPage: React.FC = () => {
                     <th className="num">Balance</th>
                     <th>Status</th>
                     <th className="act">Print</th>
+                    <th className="act">Docs</th>
                     <th className="act">Details</th>
+                    <th className="act">Cancel</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.loans.length === 0 ? (
                     <tr>
-                      <td className="mst-empty" colSpan={9}>
+                      <td className="mst-empty" colSpan={11}>
                         {busy ? 'Loading…' : 'No loans in this date range'}
                       </td>
                     </tr>
@@ -305,6 +362,18 @@ const LoanDateReportPage: React.FC = () => {
                           <i className="fas fa-print" /> Print
                         </button>
                       </td>
+                      <td className="act" data-label="Docs">
+                        <button
+                          type="button"
+                          className="mst-btn mst-btn-outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDocsLoan(row);
+                          }}
+                        >
+                          <i className="fas fa-images" /> Docs
+                        </button>
+                      </td>
                       <td className="act" data-label="Details">
                         <button
                           type="button"
@@ -315,6 +384,19 @@ const LoanDateReportPage: React.FC = () => {
                           }}
                         >
                           Details
+                        </button>
+                      </td>
+                      <td className="act" data-label="Cancel">
+                        <button
+                          type="button"
+                          className="mst-btn mst-btn-danger"
+                          disabled={busy || cancelling}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPending(row);
+                          }}
+                        >
+                          Cancel
                         </button>
                       </td>
                     </tr>

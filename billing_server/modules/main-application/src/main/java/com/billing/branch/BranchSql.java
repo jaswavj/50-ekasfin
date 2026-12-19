@@ -16,7 +16,10 @@ public final class BranchSql {
             "heading", "company_details", "user_modules", "user_permission"
     );
 
-    private static final Set<String> TABLES = Set.of("users", "borrowers", "loans", "loan_collections");
+    private static final Set<String> TABLES = Set.of(
+            "users", "borrowers", "loans", "loan_collections", "loan_documents",
+            "acc_banks", "acc_vouchers", "acc_entries", "acc_day_end"
+    );
 
     private static final Pattern INSERT = Pattern.compile(
             "(?i)^\\s*insert\\s+into\\s+`?(\\w+)`?\\s*\\("

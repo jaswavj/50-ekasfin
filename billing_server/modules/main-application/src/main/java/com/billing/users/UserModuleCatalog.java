@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 
 /**
  * Main menus are is_group=1. Sub menus are is_group=0 with group_id = parent id.
- * Finance app: New Loan Application (1), Loan Tracker (2), Borrower Report (3), Loan Report (4), Payment History (5), plus Admin (7) with Create User, User Permission, and Company Details.
+ * Finance app: loans 1-5, Accounts 6 with bank/expense/books/day-end, plus Admin (7).
  */
 @Slf4j
 @Component
@@ -25,17 +25,26 @@ public class UserModuleCatalog {
 
     private static final Object[][] MODULES = {
             {1, "New Loan Application", 1, 0},
-            {2, "Loan Tracker", 1, 0},
-            {3, "Borrower Report", 1, 0},
+            {2, "Collection Sheet", 1, 0},
+            {3, "Member profile view", 1, 0},
             {4, "Loan Report", 1, 0},
             {5, "Payment History", 1, 0},
+            {6, "Accounts", 1, 0},
+            {61, "Bank Master", 0, 6},
+            {62, "Expense Entry", 0, 6},
+            {63, "Cash Deposit", 0, 6},
+            {64, "Bank Transfer", 0, 6},
+            {65, "Cash Book", 0, 6},
+            {66, "Bank Book", 0, 6},
+            {67, "Ledger", 0, 6},
+            {68, "Day End", 0, 6},
             {7, "Admin", 1, 0},
             {142, "Create User", 0, 7},
             {143, "User Permission", 0, 7},
             {147, "Company Details", 0, 7},
     };
 
-    private static final int[] KEEP_IDS = {1, 2, 3, 4, 5, 7, 142, 143, 147};
+    private static final int[] KEEP_IDS = {1, 2, 3, 4, 5, 6, 61, 62, 63, 64, 65, 66, 67, 68, 7, 142, 143, 147};
 
     private static final String[] DROP_TABLES = {
             "attender", "bill_type", "configure_bank_details", "configure_payment_type", "credit_days",
@@ -93,6 +102,15 @@ public class UserModuleCatalog {
         grantModule(3);
         grantModule(4);
         grantModule(5);
+        grantModule(6);
+        grantModule(61);
+        grantModule(62);
+        grantModule(63);
+        grantModule(64);
+        grantModule(65);
+        grantModule(66);
+        grantModule(67);
+        grantModule(68);
     }
 
     private void grantModule(int moduleId) {

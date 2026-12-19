@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
+import { compressLoanImage, MAX_LOAN_IMAGES } from './compressLoanImage';
 import '../master/Master.css';
 import './Loan.css';
 
@@ -78,6 +79,9 @@ const NewLoanApplicationPage: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [suggestions, setSuggestions] = useState<Borrower[]>([]);
   const [printData, setPrintData] = useState<LoanPrintData | null>(null);
+  const [photos, setPhotos] = useState<File[]>([]);
+  const [photoUrls, setPhotoUrls] = useState<string[]>([]);
+  const photoRef = useRef<HTMLInputElement>(null);
   const [openOn, setOpenOn] = useState<'name' | 'phone' | null>(null);
   const boxRef = useRef<HTMLFormElement>(null);
   const searchSeq = useRef(0);
@@ -108,6 +112,33 @@ const NewLoanApplicationPage: React.FC = () => {
     document.addEventListener('mousedown', onDoc);
     return () => document.removeEventListener('mousedown', onDoc);
   }, []);
+
+  useEffect(() => {
+    const urls = photos.map((file) => URL.createObjectURL(file));
+    setPhotoUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [photos]);
+
+  const addPhotos = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    const remaining = MAX_LOAN_IMAGES - photos.length;
+    if (remaining <= 0) {
+      toast.warning(`Maximum ${MAX_LOAN_IMAGES} images`);
+      return;
+    }
+    const picked = Array.from(list).slice(0, remaining);
+    try {
+      const next: File[] = [];
+      for (const file of picked) {
+        next.push(await compressLoanImage(file));
+      }
+      setPhotos((prev) => [...prev, ...next].slice(0, MAX_LOAN_IMAGES));
+    } catch (err) {
+      toast.error(loanError(err, 'Could not compress image'));
+    } finally {
+      if (photoRef.current) photoRef.current.value = '';
+    }
+  };
 
   const searchBorrowers = (term: string, field: 'name' | 'phone') => {
     const q = term.trim();
@@ -248,6 +279,14 @@ const NewLoanApplicationPage: React.FC = () => {
       });
       const saved = loanData<{ id: number; loanNo?: string; totalAmount: number; installmentAmount: number }>(res);
       const loanNo = loanIdOf(saved);
+      if (photos.length > 0 && saved.id) {
+        try {
+          const uploadRes = await loanApi.uploadDocuments(saved.id, photos);
+          loanData(uploadRes);
+        } catch (uploadErr) {
+          toast.warning(loanError(uploadErr, 'Loan saved, but documents did not upload'));
+        }
+      }
       toast.success(`Loan ${loanNo} saved. Total ₹${money(saved.totalAmount)}`);
       setPrintData({
         loanNo,
@@ -272,6 +311,7 @@ const NewLoanApplicationPage: React.FC = () => {
       });
       selectedSnapshot.current = null;
       setForm({ ...emptyForm, issueDate: todayIso() });
+      setPhotos([]);
       setSuggestions([]);
     } catch (err) {
       toast.error(loanError(err, 'Could not save loan'));
@@ -478,6 +518,39 @@ const NewLoanApplicationPage: React.FC = () => {
                 value={form.issueDate}
                 onChange={(e) => setForm({ ...form, issueDate: e.target.value })}
               />
+            </div>
+            <div className="mst-fg span-2">
+              <label>Documents <span className="loan-docs-hint">{photos.length}/{MAX_LOAN_IMAGES} images · compressed on upload</span></label>
+              <input
+                ref={photoRef}
+                type="file"
+                accept="image/*"
+                multiple
+                hidden
+                onChange={(e) => addPhotos(e.target.files)}
+              />
+              <div className="loan-docs-grid">
+                {photos.map((file, index) => (
+                  <div key={`${file.name}-${index}`} className="loan-doc">
+                    <div className="loan-doc-thumb">
+                      {photoUrls[index] ? <img src={photoUrls[index]} alt={file.name} /> : <span><i className="fas fa-image" /></span>}
+                    </div>
+                    <em title={file.name}>{file.name}</em>
+                    <button
+                      type="button"
+                      className="loan-doc-del"
+                      onClick={() => setPhotos((prev) => prev.filter((_, i) => i !== index))}
+                    >
+                      <i className="fas fa-trash" /> Delete
+                    </button>
+                  </div>
+                ))}
+                {photos.length < MAX_LOAN_IMAGES ? (
+                  <button type="button" className="loan-doc-add" onClick={() => photoRef.current?.click()}>
+                    <i className="fas fa-plus" /> Add image
+                  </button>
+                ) : null}
+              </div>
             </div>
             <div className="mst-fg span-2">
               <label>Notes</label>

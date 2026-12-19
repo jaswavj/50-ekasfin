@@ -1,5 +1,6 @@
 package com.billing.loan;
 
+import com.billing.account.AccountService;
 import com.billing.data.AppUser;
 import com.billing.filters.AppContext;
 import com.billing.loan.dto.BorrowerData;
@@ -22,6 +23,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.context.annotation.DependsOn;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +46,7 @@ import java.util.Set;
 
 @Slf4j
 @Service
+@DependsOn("accountService")
 @RequiredArgsConstructor
 public class LoanService {
 
@@ -51,6 +54,8 @@ public class LoanService {
     private static final String LOAN_NO_PREFIX = "EK";
 
     private final JdbcTemplate jdbcTemplate;
+    private final AccountService accountService;
+    private final LoanDocumentService loanDocumentService;
 
     @PostConstruct
     public void init() {
@@ -115,6 +120,7 @@ public class LoanService {
                             + "KEY idx_collection_loan (loan_id)"
                             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
             );
+            ensureCollectionPayColumns();
         } catch (Exception ex) {
             log.warn("Could not ensure loan tables: {}", ex.getMessage());
         }
@@ -642,8 +648,10 @@ public class LoanService {
         }
         String loanNo = loanRows.isEmpty() ? "" : nz(loanRows.get(0).get("loan_no") == null ? null : loanRows.get(0).get("loan_no").toString());
         List<CollectionRow> rows = jdbcTemplate.query(
-                "SELECT id, amount, collected_on, IFNULL(notes,'') AS notes "
-                        + "FROM loan_collections WHERE loan_id = ? ORDER BY collected_on ASC, id ASC",
+                "SELECT c.id, c.amount, c.collected_on, IFNULL(c.notes,'') AS notes, "
+                        + "IFNULL(c.pay_mode,'CASH') AS pay_mode, c.bank_id, IFNULL(b.name,'') AS bank_name "
+                        + "FROM loan_collections c LEFT JOIN acc_banks b ON b.id = c.bank_id "
+                        + "WHERE c.loan_id = ? ORDER BY c.collected_on ASC, c.id ASC",
                 (rs, i) -> {
                     CollectionRow row = new CollectionRow();
                     row.setId(rs.getLong("id"));
@@ -653,6 +661,10 @@ public class LoanService {
                     Date on = rs.getDate("collected_on");
                     row.setCollectedOn(on == null ? null : on.toLocalDate().toString());
                     row.setNotes(rs.getString("notes"));
+                    row.setPayMode(rs.getString("pay_mode"));
+                    long bank = rs.getLong("bank_id");
+                    row.setBankId(rs.wasNull() ? null : bank);
+                    row.setBankName(rs.getString("bank_name"));
                     return row;
                 },
                 loanId
@@ -670,9 +682,11 @@ public class LoanService {
         String q = nz(term).trim();
         StringBuilder sql = new StringBuilder(
                 "SELECT c.id, c.loan_id, IFNULL(l.loan_no,'') AS loan_no, c.amount, c.collected_on, IFNULL(c.notes,'') AS notes, "
+                        + "IFNULL(c.pay_mode,'CASH') AS pay_mode, c.bank_id, IFNULL(b.name,'') AS bank_name, "
                         + "l.borrower_id, l.borrower_name, l.phone, l.installment_amount, l.installment_count, "
                         + "l.collection_type, l.collection_day "
-                        + "FROM loan_collections c JOIN loans l ON l.id = c.loan_id WHERE 1=1"
+                        + "FROM loan_collections c JOIN loans l ON l.id = c.loan_id "
+                        + "LEFT JOIN acc_banks b ON b.id = c.bank_id WHERE 1=1"
         );
         List<Object> args = new ArrayList<>();
         if (borrowerId != null && borrowerId > 0) {
@@ -713,6 +727,10 @@ public class LoanService {
                     Date on = rs.getDate("collected_on");
                     row.setCollectedOn(on == null ? null : on.toLocalDate().toString());
                     row.setNotes(rs.getString("notes"));
+                    row.setPayMode(rs.getString("pay_mode"));
+                    long bank = rs.getLong("bank_id");
+                    row.setBankId(rs.wasNull() ? null : bank);
+                    row.setBankName(rs.getString("bank_name"));
                     return row;
                 },
                 args.toArray()
@@ -800,9 +818,15 @@ public class LoanService {
         String notes = nz(request.getNotes()).trim();
         Long uid = currentUserId();
         KeyHolder keys = new GeneratedKeyHolder();
+        String payMode = "BANK".equalsIgnoreCase(nz(request.getPayMode())) ? "BANK" : "CASH";
+        Long requestedBankId = request.getBankId();
+        if ("BANK".equals(payMode) && (requestedBankId == null || requestedBankId <= 0)) {
+            throw new RuntimeException("Select a bank");
+        }
+        final Long bankId = "CASH".equals(payMode) ? null : requestedBankId;
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO loan_collections (loan_id, amount, collected_on, notes, uid) VALUES (?, ?, ?, ?, ?)",
+                    "INSERT INTO loan_collections (loan_id, amount, collected_on, notes, uid, pay_mode, bank_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS
             );
             ps.setLong(1, loanId);
@@ -814,6 +838,12 @@ public class LoanService {
             } else {
                 ps.setLong(5, uid);
             }
+            ps.setString(6, payMode);
+            if (bankId == null) {
+                ps.setObject(7, null);
+            } else {
+                ps.setLong(7, bankId);
+            }
             return ps;
         }, keys);
         long id = generatedId(keys);
@@ -824,6 +854,21 @@ public class LoanService {
         if (id <= 0) {
             throw new RuntimeException("Failed to save collection");
         }
+        String borrower = nz(String.valueOf(loan.get("borrower_name") == null ? "" : loan.get("borrower_name")));
+        String loanNo = nz(String.valueOf(loan.get("loan_no") == null ? "" : loan.get("loan_no")));
+        try {
+            List<Map<String, Object>> names = jdbcTemplate.queryForList(
+                    "SELECT borrower_name, IFNULL(loan_no,'') AS loan_no FROM loans WHERE id = ?",
+                    loanId
+            );
+            if (!names.isEmpty()) {
+                borrower = nz(String.valueOf(names.get(0).get("borrower_name")));
+                loanNo = nz(String.valueOf(names.get(0).get("loan_no")));
+            }
+        } catch (Exception ignored) {
+            // name is optional on the voucher
+        }
+        accountService.postCollection(id, borrower, loanNo, amount, collectedOn, payMode, bankId, notes);
         BigDecimal nextRemaining = remaining.subtract(amount).setScale(2, RoundingMode.HALF_UP);
         CollectResult result = new CollectResult();
         result.setId(id);
@@ -832,6 +877,58 @@ public class LoanService {
         result.setRemaining(Math.max(0, nextRemaining.doubleValue()));
         result.setPaidCount(completedInstallments(paid.add(amount), decimal(loan.get("installment_amount")), countOf(loan.get("installment_count"))));
         result.setClosed(nextRemaining.compareTo(BigDecimal.ZERO) <= 0);
+        return result;
+    }
+
+    @Transactional
+    public CollectResult cancelCollection(long collectionId) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, loan_id, amount FROM loan_collections WHERE id = ?",
+                collectionId
+        );
+        if (rows.isEmpty()) {
+            throw new RuntimeException("Collection not found");
+        }
+        long loanId = ((Number) rows.get(0).get("loan_id")).longValue();
+        Map<String, Object> loan = requireLoan(loanId);
+        accountService.reverseCollection(collectionId);
+        int deleted = jdbcTemplate.update("DELETE FROM loan_collections WHERE id = ?", collectionId);
+        if (deleted <= 0) {
+            throw new RuntimeException("Could not cancel this collection");
+        }
+        BigDecimal total = decimal(loan.get("total_amount"));
+        BigDecimal paid = paidAmount(loanId);
+        BigDecimal remaining = total.subtract(paid).setScale(2, RoundingMode.HALF_UP);
+        CollectResult result = new CollectResult();
+        result.setId(collectionId);
+        result.setLoanId(loanId);
+        result.setAmount(moneyVal(decimal(rows.get(0).get("amount"))));
+        result.setRemaining(Math.max(0, remaining.doubleValue()));
+        result.setPaidCount(completedInstallments(paid, decimal(loan.get("installment_amount")), countOf(loan.get("installment_count"))));
+        result.setClosed(remaining.compareTo(BigDecimal.ZERO) <= 0);
+        return result;
+    }
+
+    @Transactional
+    public Map<String, Object> cancelLoan(long loanId) {
+        requireLoan(loanId);
+        List<Long> collectionIds = jdbcTemplate.query(
+                "SELECT id FROM loan_collections WHERE loan_id = ?",
+                (rs, i) -> rs.getLong(1),
+                loanId
+        );
+        for (Long collectionId : collectionIds) {
+            accountService.reverseCollection(collectionId);
+        }
+        jdbcTemplate.update("DELETE FROM loan_collections WHERE loan_id = ?", loanId);
+        loanDocumentService.deleteAll(loanId);
+        int deleted = jdbcTemplate.update("DELETE FROM loans WHERE id = ?", loanId);
+        if (deleted <= 0) {
+            throw new RuntimeException("Could not cancel this loan");
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", loanId);
+        result.put("cancelled", true);
         return result;
     }
 
@@ -1165,6 +1262,28 @@ public class LoanService {
             }
         }
         return 0;
+    }
+
+    private void ensureCollectionPayColumns() {
+        ensureColumn("loan_collections", "pay_mode", "VARCHAR(16) DEFAULT 'CASH'");
+        ensureColumn("loan_collections", "bank_id", "INT NULL");
+    }
+
+    private void ensureColumn(String table, String column, String definition) {
+        try {
+            Integer n = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+                            + "AND TABLE_NAME = ? AND COLUMN_NAME = ?",
+                    Integer.class,
+                    table,
+                    column
+            );
+            if (n == null || n == 0) {
+                jdbcTemplate.execute("ALTER TABLE " + table + " ADD COLUMN " + column + " " + definition);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not add {}.{}: {}", table, column, ex.getMessage());
+        }
     }
 
     private void ensureLoanNoColumn() {

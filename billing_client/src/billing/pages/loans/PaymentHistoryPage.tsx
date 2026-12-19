@@ -4,6 +4,7 @@ import { toast } from 'react-toastify';
 import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import { routerPathNames } from '../../../routes/routerPathNames';
 import LoanCollectionPrint, { CollectionPrintData } from './LoanCollectionPrint';
+import LoanConfirm from './LoanConfirm';
 import '../master/Master.css';
 import './Loan.css';
 
@@ -18,6 +19,8 @@ type PaymentRow = {
   amount: number;
   collectedOn: string;
   notes: string;
+  payMode?: string;
+  bankName?: string;
   installmentNo?: number;
   statusLabel?: string;
   detail?: string;
@@ -47,6 +50,8 @@ const PaymentHistoryPage: React.FC = () => {
   const [rows, setRows] = useState<PaymentRow[]>([]);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<CollectionPrintData | null>(null);
+  const [pending, setPending] = useState<PaymentRow | null>(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const load = useCallback(async (search: string, from: string, to: string) => {
     if (!from || !to) {
@@ -155,12 +160,38 @@ const PaymentHistoryPage: React.FC = () => {
     }
   };
 
+  const cancelPayment = async () => {
+    if (!pending) return;
+    setCancelling(true);
+    try {
+      const res = await loanApi.cancelCollection(pending.id);
+      loanData(res);
+      toast.success(`Cancelled ₹${money(pending.amount)} for ${pending.borrowerName}`);
+      setPending(null);
+      await load(term, fromDate, toDate);
+    } catch (err) {
+      toast.error(loanError(err, 'Could not cancel this payment'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const total = rows.reduce((sum, row) => sum + Number(row.amount || 0), 0);
 
   return (
     <div className="mst-page loan-tracker">
       {receipt ? (
         <LoanCollectionPrint data={receipt} onClose={() => setReceipt(null)} />
+      ) : null}
+      {pending ? (
+        <LoanConfirm
+          title="Cancel this payment?"
+          message={`Cancel ₹${money(pending.amount)} collected on ${fmtDate(pending.collectedOn)} from ${pending.borrowerName}? This amount will go back to the loan balance.`}
+          confirmLabel="Cancel payment"
+          busy={cancelling}
+          onKeep={() => setPending(null)}
+          onConfirm={cancelPayment}
+        />
       ) : null}
       <div className="prd-head">
         <h2 className="mst-title"><i className="fas fa-receipt" /> Payment History</h2>
@@ -206,14 +237,16 @@ const PaymentHistoryPage: React.FC = () => {
                 <th>Loan</th>
                 <th className="num">Amount</th>
                 <th>Installment</th>
+                <th>Mode</th>
                 <th>Notes</th>
                 <th className="act">Print</th>
+                <th className="act">Cancel</th>
               </tr>
             </thead>
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td className="mst-empty" colSpan={7}>
+                  <td className="mst-empty" colSpan={9}>
                     {busy ? 'Loading…' : 'No payments in this date range'}
                   </td>
                 </tr>
@@ -239,18 +272,36 @@ const PaymentHistoryPage: React.FC = () => {
                     </span>
                     <div className="loan-sub">{row.detail || (row.installmentNo ? `EMI ${row.installmentNo}` : '—')}</div>
                   </td>
+                  <td data-label="Mode">
+                    {String(row.payMode || 'CASH').toUpperCase() === 'BANK'
+                      ? `Bank${row.bankName ? ` · ${row.bankName}` : ''}`
+                      : 'Cash'}
+                  </td>
                   <td data-label="Notes">{row.notes || '—'}</td>
                   <td className="act" data-label="Print">
                     <button
                       type="button"
                       className="mst-btn mst-btn-outline"
-                      disabled={busy}
+                      disabled={busy || cancelling}
                       onClick={(e) => {
                         e.stopPropagation();
                         printReceipt(row);
                       }}
                     >
                       <i className="fas fa-print" /> Print
+                    </button>
+                  </td>
+                  <td className="act" data-label="Cancel">
+                    <button
+                      type="button"
+                      className="mst-btn mst-btn-danger"
+                      disabled={busy || cancelling}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPending(row);
+                      }}
+                    >
+                      Cancel
                     </button>
                   </td>
                 </tr>

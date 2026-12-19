@@ -24,6 +24,16 @@ class HttpClientWrapper {
         return response.data;
     }
 
+    public postForm = async (path: string, formData: FormData) => {
+        const response: any = await this.axiosClient.post(path, formData);
+        return response.data;
+    }
+
+    public getBlob = async (path: string) => {
+        const response: any = await this.axiosClient.get(path, { responseType: 'blob' });
+        return response.data as Blob;
+    }
+
     getJsonHeaderConfig = () => {
         return { headers: { 'Content-Type': 'application/json' } };
     }

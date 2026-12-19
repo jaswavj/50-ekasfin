@@ -13,8 +13,13 @@ export class LoanApiService {
 
   collections = (loanId: number) => this.http.get(`/v1/loans/${loanId}/collections`);
 
-  collect = (loanId: number, payload: { amount: number; collectedOn: string; notes?: string }) =>
+  collect = (loanId: number, payload: { amount: number; collectedOn: string; notes?: string; payMode?: string; bankId?: number | null }) =>
     this.http.post(`/v1/loans/${loanId}/collect`, payload);
+
+  cancelCollection = (collectionId: number) =>
+    this.http.delete(`/v1/loans/collections/${collectionId}`);
+
+  cancelLoan = (loanId: number) => this.http.delete(`/v1/loans/${loanId}`);
 
   borrowerReport = (borrowerId = 0, phone = '') =>
     this.http.get(`/v1/loans/report?borrowerId=${encodeURIComponent(String(borrowerId || ''))}&phone=${encodeURIComponent(phone)}`);
@@ -27,6 +32,32 @@ export class LoanApiService {
 
   payments = (term = '', borrowerId = 0, from = '', to = '') =>
     this.http.get(`/v1/loans/payments?term=${encodeURIComponent(term)}&borrowerId=${encodeURIComponent(String(borrowerId || ''))}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
+
+  documents = (loanId: number) => this.http.get(`/v1/loans/${loanId}/documents`);
+
+  uploadDocuments = (loanId: number, files: File[]) => {
+    const form = new FormData();
+    files.forEach((file) => form.append('files', file));
+    return this.http.postForm(`/v1/loans/${loanId}/documents`, form);
+  };
+
+  documentFile = async (loanId: number, docId: number) => {
+    const blob = await this.http.getBlob(`/v1/loans/${loanId}/documents/${docId}/file`);
+    if (blob.type && blob.type.includes('application/json')) {
+      const text = await blob.text();
+      try {
+        const json = JSON.parse(text);
+        throw new Error(json?.data?.error || 'Could not open image');
+      } catch (err) {
+        if (err instanceof SyntaxError) throw new Error('Could not open image');
+        throw err;
+      }
+    }
+    return blob;
+  };
+
+  deleteDocument = (loanId: number, docId: number) =>
+    this.http.delete(`/v1/loans/${loanId}/documents/${docId}`);
 }
 
 export const loanApi = new LoanApiService();

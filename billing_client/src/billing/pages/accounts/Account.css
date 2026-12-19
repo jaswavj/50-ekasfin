@@ -1,0 +1,137 @@
+.acc-split {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+  gap: 12px;
+  align-items: start;
+}
+
+.acc-voucher {
+  grid-template-columns: minmax(320px, 560px) minmax(240px, 1fr);
+}
+
+.acc-bal-table tbody tr.acc-bal-on td {
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+}
+
+.acc-bal-cash {
+  color: #166534;
+  font-weight: 800;
+}
+
+.acc-bal-bank {
+  color: #1d4ed8;
+  font-weight: 800;
+}
+
+.acc-bal-table tfoot td {
+  font-weight: 800;
+}
+
+.acc-pay {
+  display: flex;
+  gap: 8px;
+}
+
+.acc-pay button {
+  flex: 1;
+  height: 34px;
+  border-radius: 6px;
+  border: 1.5px solid color-mix(in srgb, var(--color-primary) 16%, #e2e8f0);
+  background: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.acc-pay button.on {
+  background: var(--color-primary);
+  color: #fff;
+  border-color: transparent;
+}
+
+.acc-actions,
+.loan-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.loan-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.loan-date-row .mst-fg {
+  min-width: 160px;
+}
+
+.loan-date-row .mst-btn {
+  height: 34px;
+}
+
+.acc-kpi {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.acc-kpi-2 {
+  grid-template-columns: 1fr 1fr;
+  max-width: 560px;
+}
+
+.acc-kpi-3 {
+  grid-template-columns: 1fr 1fr 1fr;
+  max-width: 720px;
+}
+
+.acc-kpi .cash strong {
+  color: #166534;
+}
+
+.acc-kpi .bank strong {
+  color: #1d4ed8;
+}
+
+.acc-kpi .is-low strong {
+  color: #b91c1c;
+}
+
+.acc-kpi div {
+  background: var(--color-bg-surface);
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.06);
+}
+
+.acc-kpi span {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.acc-kpi strong {
+  font-size: 1.05rem;
+}
+
+.acc-closed {
+  color: #166534;
+  font-weight: 700;
+}
+
+.acc-open {
+  color: #c2410c;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .acc-split,
+  .acc-voucher,
+  .acc-kpi {
+    grid-template-columns: 1fr;
+  }
+}

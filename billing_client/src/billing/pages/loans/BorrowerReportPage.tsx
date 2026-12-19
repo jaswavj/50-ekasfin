@@ -3,8 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
+import LoanConfirm from './LoanConfirm';
 import '../master/Master.css';
 import './Loan.css';
+import LoanDocuments from './LoanDocuments';
 import LoanOverlay from './LoanOverlay';
 
 type Borrower = {
@@ -128,6 +130,8 @@ const BorrowerReportPage: React.FC = () => {
   const [tab, setTab] = useState<'loans' | 'history'>('loans');
   const [selected, setSelected] = useState<LoanDetail | null>(null);
   const [loanPrint, setLoanPrint] = useState<LoanPrintData | null>(null);
+  const [pending, setPending] = useState<{ id: number; amount: number; collectedOn: string; loanId: number } | null>(null);
+  const [cancelling, setCancelling] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const searchSeq = useRef(0);
 
@@ -260,6 +264,33 @@ const BorrowerReportPage: React.FC = () => {
     });
   }, [report]);
 
+  const refreshReport = async (keepLoanId?: number) => {
+    if (!report) return;
+    const res = await loanApi.borrowerReport(report.borrowerId, report.phone);
+    const next = loanData<Report>(res);
+    setReport(next);
+    if (keepLoanId) {
+      setSelected(next.loans.find((loan) => loan.id === keepLoanId) || null);
+    }
+  };
+
+  const cancelPayment = async () => {
+    if (!pending) return;
+    setCancelling(true);
+    try {
+      const res = await loanApi.cancelCollection(pending.id);
+      loanData(res);
+      toast.success(`Cancelled ₹${money(pending.amount)}`);
+      const loanId = selected?.id || pending.loanId;
+      setPending(null);
+      await refreshReport(loanId);
+    } catch (err) {
+      toast.error(loanError(err, 'Could not cancel this payment'));
+    } finally {
+      setCancelling(false);
+    }
+  };
+
   const openLoanFromPayment = (loanId: number) => {
     const loan = report?.loans.find((row) => row.id === loanId);
     if (loan) setSelected(loan);
@@ -278,7 +309,7 @@ const BorrowerReportPage: React.FC = () => {
         <LoanApplicationPrint data={loanPrint} onClose={() => setLoanPrint(null)} />
       ) : null}
       <div className="prd-head br-head">
-        <h2 className="mst-title"><i className="fas fa-id-card" /> Borrower Report</h2>
+        <h2 className="mst-title"><i className="fas fa-id-card" /> Member profile view</h2>
         <form className="br-search" onSubmit={onSearchSubmit} ref={boxRef}>
           <div className="rpt-ac">
             <input
@@ -411,12 +442,13 @@ const BorrowerReportPage: React.FC = () => {
                     <th className="num">Amount</th>
                     <th>Installment</th>
                     <th>Notes</th>
+                    <th className="act">Cancel</th>
                   </tr>
                 </thead>
                 <tbody>
                   {payments.length === 0 ? (
                     <tr>
-                      <td className="mst-empty" colSpan={5}>
+                      <td className="mst-empty" colSpan={6}>
                         {busy ? 'Loading…' : 'No payments yet'}
                       </td>
                     </tr>
@@ -439,6 +471,24 @@ const BorrowerReportPage: React.FC = () => {
                         <div className="loan-sub">{item.detail || (item.installmentNo ? `EMI ${item.installmentNo}` : '—')}</div>
                       </td>
                       <td data-label="Notes">{item.notes || '—'}</td>
+                      <td className="act" data-label="Cancel">
+                        <button
+                          type="button"
+                          className="mst-btn mst-btn-danger"
+                          disabled={busy || cancelling}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPending({
+                              id: item.id,
+                              amount: item.amount,
+                              collectedOn: item.collectedOn,
+                              loanId: item.loanId,
+                            });
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -450,7 +500,7 @@ const BorrowerReportPage: React.FC = () => {
       ) : null}
 
       {selected ? (
-        <LoanOverlay onClose={closeLoan}>
+        <LoanOverlay onClose={pending ? () => undefined : closeLoan}>
           <div className="loan-modal loan-detail-modal" onClick={(e) => e.stopPropagation()}>
             <div className="ld-head">
               <div>
@@ -514,6 +564,7 @@ const BorrowerReportPage: React.FC = () => {
                   </dl>
                 </div>
               </div>
+              <LoanDocuments loanId={selected.id} />
               <div className="br-history">
                 <h5>Payment history {selected.collections.length > 0 ? <b>{selected.collections.length}</b> : null}</h5>
                 {selected.collections.length === 0 ? (
@@ -527,6 +578,7 @@ const BorrowerReportPage: React.FC = () => {
                         <th className="num">Amount</th>
                         <th>Installment</th>
                         <th>Notes</th>
+                        <th className="act">Cancel</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -542,6 +594,21 @@ const BorrowerReportPage: React.FC = () => {
                             <div className="loan-sub">{item.detail || (item.installmentNo ? `EMI ${item.installmentNo}` : '—')}</div>
                           </td>
                           <td>{item.notes || '—'}</td>
+                          <td className="act">
+                            <button
+                              type="button"
+                              className="mst-btn mst-btn-danger"
+                              disabled={cancelling}
+                              onClick={() => setPending({
+                                id: item.id,
+                                amount: item.amount,
+                                collectedOn: item.collectedOn,
+                                loanId: selected.id,
+                              })}
+                            >
+                              Cancel
+                            </button>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -551,6 +618,17 @@ const BorrowerReportPage: React.FC = () => {
             </div>
           </div>
         </LoanOverlay>
+      ) : null}
+
+      {pending ? (
+        <LoanConfirm
+          title="Cancel this payment?"
+          message={`Cancel ₹${money(pending.amount)} collected on ${fmtDate(pending.collectedOn)}? This amount will go back to the loan balance.`}
+          confirmLabel="Cancel payment"
+          busy={cancelling}
+          onKeep={() => setPending(null)}
+          onConfirm={cancelPayment}
+        />
       ) : null}
     </div>
   );

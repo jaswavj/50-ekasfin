@@ -5,6 +5,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.MultipartException;
 
 import java.util.Map;
 
@@ -23,5 +25,13 @@ public class ApiExceptionHandler {
                 ? HttpStatus.FORBIDDEN
                 : HttpStatus.BAD_REQUEST;
         return ResponseEntity.status(status).body(response);
+    }
+
+    @ExceptionHandler({MaxUploadSizeExceededException.class, MultipartException.class})
+    public ResponseEntity<ResponseDO> handleUpload(Exception ex) {
+        ResponseDO response = new ResponseDO();
+        response.setSuccess(false);
+        response.setData(Map.of("error", "Image is too large. Compress and try again."));
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
     }
 }

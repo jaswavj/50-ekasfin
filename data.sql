@@ -16,6 +16,123 @@ CREATE DATABASE /*!32312 IF NOT EXISTS*/`ekasfin` /*!40100 DEFAULT CHARACTER SET
 
 USE `ekasfin`;
 
+/*Table structure for table `acc_banks` */
+
+DROP TABLE IF EXISTS `acc_banks`;
+
+CREATE TABLE `acc_banks` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `name` varchar(120) NOT NULL,
+  `account_no` varchar(64) DEFAULT NULL,
+  `ifsc` varchar(32) DEFAULT NULL,
+  `branch_name` varchar(120) DEFAULT NULL,
+  `opening_balance` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `opening_date` date DEFAULT NULL,
+  `is_active` int NOT NULL DEFAULT '1',
+  `uid` int DEFAULT NULL,
+  `branch_id` int DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+/*Data for the table `acc_banks` */
+
+insert  into `acc_banks`(`id`,`name`,`account_no`,`ifsc`,`branch_name`,`opening_balance`,`opening_date`,`is_active`,`uid`,`branch_id`,`created_at`) values 
+(1,'SBI','898987455','SBIN00052','Nager',15000.00,'2026-12-19',1,1,1,'2026-12-19 20:04:42'),
+(2,'CANARA','7854785','','',10000.00,'2026-12-19',1,1,1,'2026-12-19 20:10:46');
+
+/*Table structure for table `acc_day_end` */
+
+DROP TABLE IF EXISTS `acc_day_end`;
+
+CREATE TABLE `acc_day_end` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `close_date` date NOT NULL,
+  `opening_cash` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `cash_in` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `cash_out` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `closing_cash` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `uid` int DEFAULT NULL,
+  `branch_id` int DEFAULT NULL,
+  `closed_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_acc_day` (`close_date`,`branch_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+/*Data for the table `acc_day_end` */
+
+insert  into `acc_day_end`(`id`,`close_date`,`opening_cash`,`cash_in`,`cash_out`,`closing_cash`,`uid`,`branch_id`,`closed_at`) values 
+(1,'2026-12-19',0.00,5000.00,4000.00,1000.00,1,1,'2026-12-19 20:29:17');
+
+/*Table structure for table `acc_entries` */
+
+DROP TABLE IF EXISTS `acc_entries`;
+
+CREATE TABLE `acc_entries` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `voucher_id` int NOT NULL,
+  `account_code` varchar(24) NOT NULL,
+  `bank_id` int DEFAULT NULL,
+  `particular` varchar(255) DEFAULT NULL,
+  `debit` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `credit` decimal(12,2) NOT NULL DEFAULT '0.00',
+  `branch_id` int DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_acc_ent_vch` (`voucher_id`),
+  KEY `idx_acc_ent_ac` (`account_code`,`bank_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=13 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+/*Data for the table `acc_entries` */
+
+insert  into `acc_entries`(`id`,`voucher_id`,`account_code`,`bank_id`,`particular`,`debit`,`credit`,`branch_id`) values 
+(1,1,'BANK',1,'Opening balance',15000.00,0.00,1),
+(2,1,'OPENING',NULL,'SBI',0.00,15000.00,1),
+(3,2,'CASH',NULL,'Collection EK001 · jaswa - aa',5000.00,0.00,1),
+(4,2,'COLLECTION',NULL,'Collection EK001 · jaswa - aa',0.00,5000.00,1),
+(5,3,'BANK',2,'Opening balance',10000.00,0.00,1),
+(6,3,'OPENING',NULL,'CANARA',0.00,10000.00,1),
+(7,4,'BANK',1,'Collection EK001 · jaswa - q',6000.00,0.00,1),
+(8,4,'COLLECTION',NULL,'Collection EK001 · jaswa - q',0.00,6000.00,1),
+(9,5,'BANK',2,'Cash deposited to CANARA',2000.00,0.00,1),
+(10,5,'CASH',NULL,'Cash deposited to CANARA',0.00,2000.00,1),
+(11,6,'BANK',1,'Cash deposited to SBI - cv',2000.00,0.00,1),
+(12,6,'CASH',NULL,'Cash deposited to SBI - cv',0.00,2000.00,1);
+
+/*Table structure for table `acc_vouchers` */
+
+DROP TABLE IF EXISTS `acc_vouchers`;
+
+CREATE TABLE `acc_vouchers` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `voucher_no` varchar(32) NOT NULL,
+  `voucher_date` date NOT NULL,
+  `voucher_type` varchar(24) NOT NULL,
+  `amount` decimal(12,2) NOT NULL,
+  `narration` varchar(500) DEFAULT NULL,
+  `head` varchar(80) DEFAULT NULL,
+  `pay_mode` varchar(16) DEFAULT NULL,
+  `bank_id` int DEFAULT NULL,
+  `bank_id_to` int DEFAULT NULL,
+  `ref_type` varchar(32) DEFAULT NULL,
+  `ref_id` int DEFAULT NULL,
+  `uid` int DEFAULT NULL,
+  `branch_id` int DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_acc_vch_date` (`voucher_date`),
+  KEY `idx_acc_vch_ref` (`ref_type`,`ref_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+/*Data for the table `acc_vouchers` */
+
+insert  into `acc_vouchers`(`id`,`voucher_no`,`voucher_date`,`voucher_type`,`amount`,`narration`,`head`,`pay_mode`,`bank_id`,`bank_id_to`,`ref_type`,`ref_id`,`uid`,`branch_id`,`created_at`) values 
+(1,'ACC0001','2026-12-19','OPENING',15000.00,'Opening balance - SBI','Opening','BANK',1,NULL,'BANK',1,1,1,'2026-12-19 20:04:42'),
+(2,'ACC0002','2026-12-19','COLLECTION',5000.00,'Collection EK001 · jaswa - aa','Collection','CASH',NULL,NULL,'COLLECTION',1,1,1,'2026-12-19 20:10:23'),
+(3,'ACC0003','2026-12-19','OPENING',10000.00,'Opening balance - CANARA','Opening','BANK',2,NULL,'BANK',2,1,1,'2026-12-19 20:10:46'),
+(4,'ACC0004','2026-12-19','COLLECTION',6000.00,'Collection EK001 · jaswa - q','Collection','BANK',1,NULL,'COLLECTION',2,1,1,'2026-12-19 20:11:20'),
+(5,'ACC0005','2026-12-19','CASH_DEPOSIT',2000.00,'Cash deposited to CANARA','Cash deposit','CASH',2,2,'CASH_DEPOSIT',NULL,1,1,'2026-12-19 20:25:37'),
+(6,'ACC0006','2026-12-19','CASH_DEPOSIT',2000.00,'Cash deposited to SBI - cv','Cash deposit','CASH',1,1,'CASH_DEPOSIT',NULL,1,1,'2026-12-19 20:26:51');
+
 /*Table structure for table `borrowers` */
 
 DROP TABLE IF EXISTS `borrowers`;
@@ -33,9 +150,12 @@ CREATE TABLE `borrowers` (
   PRIMARY KEY (`id`),
   KEY `idx_borrower_phone` (`phone`),
   KEY `idx_borrower_name` (`name`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 /*Data for the table `borrowers` */
+
+insert  into `borrowers`(`id`,`name`,`phone`,`address`,`id_type`,`id_no`,`uid`,`branch_id`,`created_at`) values 
+(1,'jaswa','8667214152','jj','Aadhaar','pow9292929',1,1,'2026-12-19 20:06:09');
 
 /*Table structure for table `company_details` */
 
@@ -88,7 +208,7 @@ CREATE TABLE `heading` (
 /*Data for the table `heading` */
 
 insert  into `heading`(`id`,`head1`,`head2`,`head3`,`active`,`starting_date`,`is_active`) values 
-(1,'Category','Brand','Product',5,'2026-12-09',1);
+(1,'Category','Brand','Product',5,'2026-12-19',1);
 
 /*Table structure for table `loan_collections` */
 
@@ -103,11 +223,44 @@ CREATE TABLE `loan_collections` (
   `uid` int DEFAULT NULL,
   `branch_id` int DEFAULT NULL,
   `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  `pay_mode` varchar(16) DEFAULT 'CASH',
+  `bank_id` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `idx_collection_loan` (`loan_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=3 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 /*Data for the table `loan_collections` */
+
+insert  into `loan_collections`(`id`,`loan_id`,`amount`,`collected_on`,`notes`,`uid`,`branch_id`,`created_at`,`pay_mode`,`bank_id`) values 
+(1,1,5000.00,'2026-12-19','aa',1,1,'2026-12-19 20:10:23','CASH',NULL),
+(2,1,6000.00,'2026-12-19','q',1,1,'2026-12-19 20:11:20','BANK',1);
+
+/*Table structure for table `loan_documents` */
+
+DROP TABLE IF EXISTS `loan_documents`;
+
+CREATE TABLE `loan_documents` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `loan_id` int NOT NULL,
+  `file_name` varchar(255) NOT NULL,
+  `stored_name` varchar(255) NOT NULL,
+  `content_type` varchar(80) DEFAULT NULL,
+  `file_size` int NOT NULL DEFAULT '0',
+  `uid` int DEFAULT NULL,
+  `branch_id` int DEFAULT NULL,
+  `created_at` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_loan_docs` (`loan_id`)
+) ENGINE=InnoDB AUTO_INCREMENT=6 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+/*Data for the table `loan_documents` */
+
+insert  into `loan_documents`(`id`,`loan_id`,`file_name`,`stored_name`,`content_type`,`file_size`,`uid`,`branch_id`,`created_at`) values 
+(1,1,'a2de1c30-d35c-40f2-8bbf-1c8905273394_compressed_2.jpg','11671c60e3104803ae425f3189e72dc9.jpg','image/jpeg',97483,1,1,'2026-12-19 20:23:13'),
+(2,1,'images__1_.jpg','a0c55695e26141a987ef0ff217104dd0.jpg','image/jpeg',24889,1,1,'2026-12-19 20:23:13'),
+(3,1,'images__2_.jpg','e6e86d8dcc7a44c4ad1e37f084e068d9.jpg','image/jpeg',91112,1,1,'2026-12-19 20:23:13'),
+(4,1,'images.jpg','9ebaf2b0e59343559a4a490c17156393.jpg','image/jpeg',53306,1,1,'2026-12-19 20:23:13'),
+(5,1,'lionel-messi.jpg','39a07dc1155d46af97d635579f4378e7.jpg','image/jpeg',60429,1,1,'2026-12-19 20:23:13');
 
 /*Table structure for table `loans` */
 
@@ -139,9 +292,12 @@ CREATE TABLE `loans` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_loan_no` (`loan_no`),
   KEY `idx_loan_borrower` (`borrower_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=2 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 /*Data for the table `loans` */
+
+insert  into `loans`(`id`,`loan_no`,`borrower_id`,`borrower_name`,`phone`,`address`,`id_type`,`id_no`,`nominee_name`,`nominee_phone`,`nominee_address`,`loan_amount`,`collection_type`,`collection_day`,`installment_count`,`installment_amount`,`total_amount`,`issue_date`,`notes`,`uid`,`branch_id`,`created_at`) values 
+(1,'EK001',1,'jaswa','8667214152','jj','Aadhaar','pow9292929','sas','2123113123','3asdasd',100000.00,'monthly',20,10,11000.00,110000.00,'2026-12-19','aa',1,1,'2026-12-19 20:06:09');
 
 /*Table structure for table `user_modules` */
 
@@ -160,11 +316,20 @@ CREATE TABLE `user_modules` (
 
 insert  into `user_modules`(`id`,`module_name`,`is_group`,`group_id`,`is_active`) values 
 (1,'New Loan Application',1,0,1),
-(2,'Loan Tracker',1,0,1),
-(3,'Borrower Report',1,0,1),
+(2,'Collection Sheet',1,0,1),
+(3,'Member profile view',1,0,1),
 (4,'Loan Report',1,0,1),
 (5,'Payment History',1,0,1),
+(6,'Accounts',1,0,1),
 (7,'Admin',1,0,1),
+(61,'Bank Master',0,6,1),
+(62,'Expense Entry',0,6,1),
+(63,'Cash Deposit',0,6,1),
+(64,'Bank Transfer',0,6,1),
+(65,'Cash Book',0,6,1),
+(66,'Bank Book',0,6,1),
+(67,'Ledger',0,6,1),
+(68,'Day End',0,6,1),
 (142,'Create User',0,7,1),
 (143,'User Permission',0,7,1),
 (147,'Company Details',0,7,1);
@@ -182,11 +347,23 @@ CREATE TABLE `user_permission` (
   PRIMARY KEY (`id`),
   KEY `mod` (`module_id`),
   KEY `uid` (`uid`)
-) ENGINE=InnoDB AUTO_INCREMENT=495 DEFAULT CHARSET=latin1;
+) ENGINE=InnoDB AUTO_INCREMENT=508 DEFAULT CHARSET=latin1;
 
 /*Data for the table `user_permission` */
 
 insert  into `user_permission`(`id`,`module_id`,`uid`,`date`,`time`) values 
+(343,142,3,'2026-12-01','11:23:35'),
+(344,143,3,'2026-12-01','11:23:35'),
+(371,7,3,'2026-12-01','11:23:35'),
+(372,147,3,'2026-12-01','11:23:35'),
+(447,1,2,'2026-12-10','23:12:04'),
+(448,1,3,'2026-12-10','23:12:04'),
+(450,2,2,'2026-12-10','23:22:08'),
+(451,2,3,'2026-12-10','23:22:08'),
+(461,3,2,'2026-12-10','23:29:20'),
+(462,3,3,'2026-12-10','23:29:20'),
+(464,4,2,'2026-12-10','23:32:20'),
+(465,4,3,'2026-12-10','23:32:20'),
 (466,1,1,'2026-12-10','23:38:00'),
 (467,2,1,'2026-12-10','23:38:00'),
 (468,3,1,'2026-12-10','23:38:00'),
@@ -200,20 +377,35 @@ insert  into `user_permission`(`id`,`module_id`,`uid`,`date`,`time`) values
 (476,3,1,'2026-12-10','23:38:00'),
 (477,4,1,'2026-12-10','23:38:00'),
 (478,5,1,'2026-12-10','23:52:49'),
-(481,1,4,'2026-12-12','12:01:30'),
-(482,2,4,'2026-12-12','12:01:30'),
-(483,3,4,'2026-12-12','12:01:30'),
-(484,4,4,'2026-12-12','12:01:30'),
-(485,5,4,'2026-12-12','12:01:30'),
-(486,1,4,'2026-12-12','12:01:31'),
-(487,2,4,'2026-12-12','12:01:31'),
-(488,3,4,'2026-12-12','12:01:31'),
-(489,4,4,'2026-12-12','12:01:31'),
-(490,5,4,'2026-12-12','12:01:31'),
-(491,142,4,'2026-12-12','12:01:31'),
-(492,143,4,'2026-12-12','12:01:31'),
-(493,147,4,'2026-12-12','12:01:31'),
-(494,7,4,'2026-12-12','12:01:31');
+(479,5,2,'2026-12-10','23:52:49'),
+(480,5,3,'2026-12-10','23:52:49'),
+(481,6,1,'2026-12-19','20:04:04'),
+(482,6,2,'2026-12-19','20:04:04'),
+(483,6,3,'2026-12-19','20:04:04'),
+(484,61,1,'2026-12-19','20:04:04'),
+(485,61,2,'2026-12-19','20:04:04'),
+(486,61,3,'2026-12-19','20:04:04'),
+(487,62,1,'2026-12-19','20:04:04'),
+(488,62,2,'2026-12-19','20:04:04'),
+(489,62,3,'2026-12-19','20:04:04'),
+(490,63,1,'2026-12-19','20:04:04'),
+(491,63,2,'2026-12-19','20:04:04'),
+(492,63,3,'2026-12-19','20:04:04'),
+(493,64,1,'2026-12-19','20:04:04'),
+(494,64,2,'2026-12-19','20:04:04'),
+(495,64,3,'2026-12-19','20:04:04'),
+(496,65,1,'2026-12-19','20:04:04'),
+(497,65,2,'2026-12-19','20:04:04'),
+(498,65,3,'2026-12-19','20:04:04'),
+(499,66,1,'2026-12-19','20:04:04'),
+(500,66,2,'2026-12-19','20:04:04'),
+(501,66,3,'2026-12-19','20:04:04'),
+(502,67,1,'2026-12-19','20:04:04'),
+(503,67,2,'2026-12-19','20:04:04'),
+(504,67,3,'2026-12-19','20:04:04'),
+(505,68,1,'2026-12-19','20:04:04'),
+(506,68,2,'2026-12-19','20:04:04'),
+(507,68,3,'2026-12-19','20:04:04');
 
 /*Table structure for table `users` */
 
@@ -229,13 +421,14 @@ CREATE TABLE `users` (
   `branch_id` int DEFAULT NULL,
   `is_admin` int NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
-) ENGINE=InnoDB AUTO_INCREMENT=5 DEFAULT CHARSET=latin1;
+) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=latin1;
 
 /*Data for the table `users` */
 
 insert  into `users`(`id`,`user_name`,`password`,`is_active`,`fullName`,`disc_per`,`branch_id`,`is_admin`) values 
 (1,'admin','aecbf9a63cec1e93327dfc212f31acdb31c4f5d10bedccf8fbb8b042a6f0f39155797bdd04517905ae5d98b69fdc452cdb61b018e10939740ec96f36e133d639',1,'admin',100,1,1),
-(4,'ekas','3c9909afec25354d551dae21590bb26e38d53f2173b8d3dc3eee4c047e7ab1c1eb8b85103e3be7ba613b31bb5c9c36214dc9f14a42fd7a2fdb84856bca5c44c2',1,'ekas',100,1,0);
+(2,'demo','3c9909afec25354d551dae21590bb26e38d53f2173b8d3dc3eee4c047e7ab1c1eb8b85103e3be7ba613b31bb5c9c36214dc9f14a42fd7a2fdb84856bca5c44c2',1,'demo',100,1,0),
+(3,'admin','aecbf9a63cec1e93327dfc212f31acdb31c4f5d10bedccf8fbb8b042a6f0f39155797bdd04517905ae5d98b69fdc452cdb61b018e10939740ec96f36e133d639',1,'admin',100,2,1);
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;
 /*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;
