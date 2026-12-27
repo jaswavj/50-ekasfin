@@ -29,6 +29,7 @@ public class UserModuleCatalog {
             {3, "Member profile view", 1, 0},
             {4, "Loan Report", 1, 0},
             {5, "Payment History", 1, 0},
+            {8, "Savings", 1, 0},
             {6, "Accounts", 1, 0},
             {61, "Bank Master", 0, 6},
             {62, "Expense Entry", 0, 6},
@@ -44,7 +45,7 @@ public class UserModuleCatalog {
             {147, "Company Details", 0, 7},
     };
 
-    private static final int[] KEEP_IDS = {1, 2, 3, 4, 5, 6, 61, 62, 63, 64, 65, 66, 67, 68, 7, 142, 143, 147};
+    private static final int[] KEEP_IDS = {1, 2, 3, 4, 5, 8, 6, 61, 62, 63, 64, 65, 66, 67, 68, 7, 142, 143, 147};
 
     private static final String[] DROP_TABLES = {
             "attender", "bill_type", "configure_bank_details", "configure_payment_type", "credit_days",
@@ -102,6 +103,7 @@ public class UserModuleCatalog {
         grantModule(3);
         grantModule(4);
         grantModule(5);
+        grantModule(8);
         grantModule(6);
         grantModule(61);
         grantModule(62);

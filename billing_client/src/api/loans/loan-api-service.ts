@@ -13,8 +13,25 @@ export class LoanApiService {
 
   collections = (loanId: number) => this.http.get(`/v1/loans/${loanId}/collections`);
 
-  collect = (loanId: number, payload: { amount: number; collectedOn: string; notes?: string; payMode?: string; bankId?: number | null }) =>
+  collect = (loanId: number, payload: {
+    amount: number;
+    savingAmount?: number;
+    useSavingAmount?: number;
+    collectedOn: string;
+    notes?: string;
+    payMode?: string;
+    bankId?: number | null;
+    creditPayMode?: string;
+    creditBankId?: number | null;
+  }) =>
     this.http.post(`/v1/loans/${loanId}/collect`, payload);
+
+  savings = () => this.http.get('/v1/loans/savings');
+
+  savingLedger = (borrowerId: number) => this.http.get(`/v1/loans/savings/${borrowerId}`);
+
+  settleSaving = (borrowerId: number, payload: { amount: number; collectedOn: string; notes?: string; payMode?: string; bankId?: number | null }) =>
+    this.http.post(`/v1/loans/savings/${borrowerId}/settle`, payload);
 
   cancelCollection = (collectionId: number) =>
     this.http.delete(`/v1/loans/collections/${collectionId}`);
@@ -74,4 +91,31 @@ export const loanIdOf = (row?: { loanNo?: string; id?: number; loanId?: number }
   if (row?.loanNo) return row.loanNo;
   const n = row?.id || row?.loanId;
   return n ? `EK${String(n).padStart(3, '0')}` : '—';
+};
+
+export type PaidInRow = {
+  payMode?: string;
+  bankName?: string;
+  creditPayMode?: string;
+  creditBankName?: string;
+  paidIn?: string;
+};
+
+export const paidInLabel = (row?: PaidInRow | null) => {
+  if (row?.paidIn) return row.paidIn;
+  const debit = String(row?.payMode || 'CASH').toUpperCase();
+  const credit = String(row?.creditPayMode || '').toUpperCase();
+  const debitBank = debit === 'BANK';
+  const creditBank = credit === 'BANK';
+  const names = [...new Set([
+    debitBank ? String(row?.bankName || '').trim() : '',
+    creditBank ? String(row?.creditBankName || '').trim() : '',
+  ].filter(Boolean))];
+  if (credit && debitBank !== creditBank) {
+    return names.length ? `Cash and Bank · ${names.join(' · ')}` : 'Cash and Bank';
+  }
+  if (debitBank || creditBank) {
+    return names.length ? `Bank · ${names.join(' · ')}` : 'Bank';
+  }
+  return 'Cash';
 };

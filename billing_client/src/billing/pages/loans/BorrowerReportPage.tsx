@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf, paidInLabel } from '../../../api/loans/loan-api-service';
 import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
 import LoanConfirm from './LoanConfirm';
 import '../master/Master.css';
@@ -22,11 +22,17 @@ type Borrower = {
 type CollectionRow = {
   id: number;
   amount: number;
+  savingAmount?: number;
   collectedOn: string;
   notes: string;
   installmentNo?: number;
   statusLabel?: string;
   detail?: string;
+  payMode?: string;
+  bankName?: string;
+  creditPayMode?: string;
+  creditBankName?: string;
+  paidIn?: string;
 };
 
 type LoanDetail = {
@@ -39,12 +45,16 @@ type LoanDetail = {
   idNo: string;
   nomineeName: string;
   nomineePhone: string;
+  nomineeRelation?: string;
   nomineeAddress: string;
   notes: string;
   collectionType: string;
   collectionDay: number | null;
   scheduleLabel: string;
   loanAmount: number;
+  savingAmount?: number;
+  savingCollected?: number;
+  borrowerSavingTotal?: number;
   installmentAmount: number;
   installmentCount: number;
   paidCount: number;
@@ -57,6 +67,7 @@ type LoanDetail = {
   currentBalance?: number;
   profitAmount: number;
   issueDate: string;
+  emiStartDate?: string;
   nextDueDate: string;
   overdueDays: number;
   todayDue: boolean;
@@ -78,6 +89,7 @@ type Report = {
   totalCollectable: number;
   totalPaid: number;
   totalBalance: number;
+  totalSaving?: number;
   loans: LoanDetail[];
 };
 
@@ -234,8 +246,10 @@ const BorrowerReportPage: React.FC = () => {
       idNo: loan.idNo || report.idNo,
       nomineeName: loan.nomineeName || '',
       nomineePhone: loan.nomineePhone || '',
+      nomineeRelation: loan.nomineeRelation || '',
       nomineeAddress: loan.nomineeAddress || '',
       loanAmount: Number(loan.loanAmount || 0),
+      savingAmount: Number(loan.savingAmount || 0),
       collectionType: String(loan.collectionType || '').replace(/^\w/, (c) => c.toUpperCase()),
       collectionDayLabel: loan.scheduleLabel || '',
       installmentCount: Number(loan.installmentCount || 0),
@@ -243,7 +257,8 @@ const BorrowerReportPage: React.FC = () => {
       totalAmount: Number(loan.totalAmount || 0),
       profitAmount: Number(loan.profitAmount || 0),
       issueDate: fmtDate(loan.issueDate),
-      lastDate: lastCollectionDate(loan.issueDate, loan.collectionType, Number(loan.installmentCount || 0)),
+      emiStartDate: fmtDate(loan.emiStartDate || loan.issueDate),
+      lastDate: lastCollectionDate(loan.emiStartDate || loan.issueDate, loan.collectionType, Number(loan.installmentCount || 0)),
       notes: loan.notes || '',
     });
   };
@@ -361,6 +376,7 @@ const BorrowerReportPage: React.FC = () => {
               <Metric label="Balance" value={`₹${money(report.totalBalance)}`} tone="warn" />
               <Metric label="Paid" value={`₹${money(report.totalPaid)}`} tone="ok" />
               <Metric label="Loan amount" value={`₹${money(report.totalLoan)}`} tone="loan" />
+              <Metric label="Savings" value={`₹${money(report.totalSaving || 0)}`} tone="ok" />
               <Metric
                 label="Loans"
                 value={report.loanCount}
@@ -412,7 +428,12 @@ const BorrowerReportPage: React.FC = () => {
                         <div className="loan-sub">{fmtDate(loan.issueDate)}</div>
                       </td>
                       <td data-label="Type">{loan.scheduleLabel || loan.collectionType}</td>
-                      <td className="num" data-label="EMI">₹{money(loan.installmentAmount)}</td>
+                      <td className="num" data-label="EMI">
+                        ₹{money(loan.installmentAmount)}
+                        {Number(loan.savingAmount || 0) > 0 ? (
+                          <div className="loan-sub">Saving ₹{money(loan.savingAmount || 0)}</div>
+                        ) : null}
+                      </td>
                       <td data-label="Paid">
                         {loan.paidCount}/{loan.installmentCount}
                         <div className="loan-sub">₹{money(loan.paidAmount)}</div>
@@ -440,7 +461,9 @@ const BorrowerReportPage: React.FC = () => {
                     <th>Date</th>
                     <th>Loan</th>
                     <th className="num">Amount</th>
+                    <th className="num">Saving</th>
                     <th>Installment</th>
+                    <th>Paid in</th>
                     <th>Notes</th>
                     <th className="act">Cancel</th>
                   </tr>
@@ -448,7 +471,7 @@ const BorrowerReportPage: React.FC = () => {
                 <tbody>
                   {payments.length === 0 ? (
                     <tr>
-                      <td className="mst-empty" colSpan={6}>
+                      <td className="mst-empty" colSpan={8}>
                         {busy ? 'Loading…' : 'No payments yet'}
                       </td>
                     </tr>
@@ -464,12 +487,16 @@ const BorrowerReportPage: React.FC = () => {
                         <div className="loan-sub">{item.scheduleLabel || '—'}</div>
                       </td>
                       <td className="num" data-label="Amount">₹{money(item.amount)}</td>
+                      <td className="num" data-label="Saving">
+                        {Number(item.savingAmount || 0) > 0 ? `₹${money(item.savingAmount || 0)}` : '—'}
+                      </td>
                       <td data-label="Installment">
                         <span className={`loan-status ${(item.statusLabel || '').toLowerCase()}`}>
                           {item.statusLabel || 'Paid'}
                         </span>
                         <div className="loan-sub">{item.detail || (item.installmentNo ? `EMI ${item.installmentNo}` : '—')}</div>
                       </td>
+                      <td data-label="Paid in">{paidInLabel(item)}</td>
                       <td data-label="Notes">{item.notes || '—'}</td>
                       <td className="act" data-label="Cancel">
                         <button
@@ -506,7 +533,7 @@ const BorrowerReportPage: React.FC = () => {
               <div>
                 <em>{loanIdOf(selected)}</em>
                 <h3>{selected.scheduleLabel || selected.collectionType}</h3>
-                <p>Issued {fmtDate(selected.issueDate)}</p>
+                <p>Issued {fmtDate(selected.issueDate)} · EMI from {fmtDate(selected.emiStartDate || selected.issueDate)}</p>
               </div>
               <div className="ld-head-actions">
                 <button
@@ -549,6 +576,10 @@ const BorrowerReportPage: React.FC = () => {
                   <h5>Loan</h5>
                   <dl>
                     <div><dt>Loan amount</dt><dd>₹{money(selected.loanAmount)}</dd></div>
+                    <div><dt>Saving / EMI</dt><dd>₹{money(selected.savingAmount || 0)}</dd></div>
+                    <div><dt>Saving collected</dt><dd>₹{money(selected.savingCollected || 0)}</dd></div>
+                    <div><dt>Issue date</dt><dd>{fmtDate(selected.issueDate)}</dd></div>
+                    <div><dt>EMI start date</dt><dd>{fmtDate(selected.emiStartDate || selected.issueDate)}</dd></div>
                     <div><dt>Total to collect</dt><dd>₹{money(selected.totalAmount)}</dd></div>
                     <div><dt>Paid</dt><dd className="loan-pos">₹{money(selected.paidAmount)}</dd></div>
                     <div><dt>Profit</dt><dd className={selected.profitAmount >= 0 ? 'loan-pos' : 'loan-neg'}>₹{money(selected.profitAmount)}</dd></div>
@@ -559,6 +590,7 @@ const BorrowerReportPage: React.FC = () => {
                   <h5>Nominee</h5>
                   <dl>
                     <div><dt>Name</dt><dd>{selected.nomineeName || '—'}</dd></div>
+                    <div><dt>Relation</dt><dd>{selected.nomineeRelation || '—'}</dd></div>
                     <div><dt>Phone</dt><dd>{selected.nomineePhone || '—'}</dd></div>
                     <div className="full"><dt>Address</dt><dd>{selected.nomineeAddress || '—'}</dd></div>
                   </dl>
@@ -576,7 +608,9 @@ const BorrowerReportPage: React.FC = () => {
                         <th>#</th>
                         <th>Date</th>
                         <th className="num">Amount</th>
+                        <th className="num">Saving</th>
                         <th>Installment</th>
+                        <th>Paid in</th>
                         <th>Notes</th>
                         <th className="act">Cancel</th>
                       </tr>
@@ -587,12 +621,14 @@ const BorrowerReportPage: React.FC = () => {
                           <td>{index + 1}</td>
                           <td>{fmtDate(item.collectedOn)}</td>
                           <td className="num">₹{money(item.amount)}</td>
+                          <td className="num">{Number(item.savingAmount || 0) > 0 ? `₹${money(item.savingAmount || 0)}` : '—'}</td>
                           <td>
                             <span className={`loan-status ${(item.statusLabel || '').toLowerCase()}`}>
                               {item.statusLabel || 'Paid'}
                             </span>
                             <div className="loan-sub">{item.detail || (item.installmentNo ? `EMI ${item.installmentNo}` : '—')}</div>
                           </td>
+                          <td>{paidInLabel(item)}</td>
                           <td>{item.notes || '—'}</td>
                           <td className="act">
                             <button

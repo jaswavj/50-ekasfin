@@ -36,6 +36,7 @@ public class AccountService {
     public static final String CASH = "CASH";
     public static final String BANK = "BANK";
     public static final String COLLECTION = "COLLECTION";
+    public static final String SAVING = "SAVING";
     public static final String EXPENSE = "EXPENSE";
     public static final String OPENING = "OPENING";
 
@@ -206,20 +207,78 @@ public class AccountService {
 
     @Transactional
     public void postCollection(long collectionId, String borrower, String loanNo, BigDecimal amount,
-                               LocalDate date, String payMode, Long bankId, String notes) {
+                               LocalDate date, String payMode, Long bankId, String notes, BigDecimal savingAmount,
+                               BigDecimal useSavingAmount) {
+        postCollection(collectionId, borrower, loanNo, amount, date, payMode, bankId, notes, savingAmount,
+                useSavingAmount, null, null);
+    }
+
+    @Transactional
+    public void postCollection(long collectionId, String borrower, String loanNo, BigDecimal amount,
+                               LocalDate date, String payMode, Long bankId, String notes, BigDecimal savingAmount,
+                               BigDecimal useSavingAmount, String creditPayMode, Long creditBankId) {
         assertOpen(date);
-        String mode = normalizeMode(payMode);
-        Long useBank = requireBankIfNeeded(mode, bankId);
+        BigDecimal save = decimal(savingAmount).max(BigDecimal.ZERO);
+        BigDecimal useSave = decimal(useSavingAmount).max(BigDecimal.ZERO);
+        BigDecimal cashIn = decimal(amount).add(save).subtract(useSave);
+        if (cashIn.compareTo(BigDecimal.ZERO) < 0) {
+            throw new RuntimeException("Cash / bank in cannot be negative");
+        }
+        boolean throughBooks = useSave.compareTo(BigDecimal.ZERO) > 0;
+        String mode = (!throughBooks && cashIn.compareTo(BigDecimal.ZERO) == 0) ? "CASH" : normalizeMode(payMode);
+        Long useBank = (!throughBooks && cashIn.compareTo(BigDecimal.ZERO) == 0) ? null : requireBankIfNeeded(mode, bankId);
+        String creditMode = throughBooks ? normalizeMode(creditPayMode) : "CASH";
+        Long creditBank = throughBooks ? requireBankIfNeeded(creditMode, creditBankId) : null;
+        if (throughBooks) {
+            boolean sameAccount = mode.equals(creditMode) && (
+                    "CASH".equals(mode)
+                            || (useBank != null && creditBank != null && useBank.longValue() == creditBank.longValue())
+            );
+            if (!sameAccount) {
+                if ("BANK".equals(creditMode)) {
+                    assertEnough(BANK, creditBank, useSave, "Credit bank balance");
+                } else {
+                    assertEnough(CASH, null, useSave, "Cash in hand");
+                }
+            }
+        }
         String who = (loanNo == null || loanNo.isBlank() ? "" : loanNo + " · ") + nz(borrower);
         String narr = "Collection " + who + (nz(notes).isBlank() ? "" : " - " + notes.trim());
-        long vch = insertVoucher("COLLECTION", date, amount, narr, "Collection", mode, useBank, null,
-                "COLLECTION", collectionId);
-        if ("BANK".equals(mode)) {
-            insertEntry(vch, BANK, useBank, narr, amount, BigDecimal.ZERO);
-        } else {
-            insertEntry(vch, CASH, null, narr, amount, BigDecimal.ZERO);
+        if (save.compareTo(BigDecimal.ZERO) > 0) {
+            narr = narr + " + saving ₹" + save.toPlainString();
+        }
+        if (useSave.compareTo(BigDecimal.ZERO) > 0) {
+            narr = narr + " · from saving ₹" + useSave.toPlainString();
+        }
+        BigDecimal voucherAmt = decimal(amount).add(save);
+        long vch = insertVoucher("COLLECTION", date, voucherAmt, narr, "Collection", mode, useBank,
+                throughBooks ? creditBank : null, "COLLECTION", collectionId);
+        if (cashIn.compareTo(BigDecimal.ZERO) > 0) {
+            if ("BANK".equals(mode)) {
+                insertEntry(vch, BANK, useBank, narr, cashIn, BigDecimal.ZERO);
+            } else {
+                insertEntry(vch, CASH, null, narr, cashIn, BigDecimal.ZERO);
+            }
+        }
+        if (useSave.compareTo(BigDecimal.ZERO) > 0) {
+            insertEntry(vch, SAVING, null, "EMI from saving " + who, useSave, BigDecimal.ZERO);
+            String debitNarr = "Debit " + ("BANK".equals(mode) ? bankName(useBank) : "cash in hand") + " " + who;
+            String creditNarr = "Credit " + ("BANK".equals(creditMode) ? bankName(creditBank) : "cash in hand") + " " + who;
+            if ("BANK".equals(mode)) {
+                insertEntry(vch, BANK, useBank, debitNarr, useSave, BigDecimal.ZERO);
+            } else {
+                insertEntry(vch, CASH, null, debitNarr, useSave, BigDecimal.ZERO);
+            }
+            if ("BANK".equals(creditMode)) {
+                insertEntry(vch, BANK, creditBank, creditNarr, BigDecimal.ZERO, useSave);
+            } else {
+                insertEntry(vch, CASH, null, creditNarr, BigDecimal.ZERO, useSave);
+            }
         }
         insertEntry(vch, COLLECTION, null, narr, BigDecimal.ZERO, amount);
+        if (save.compareTo(BigDecimal.ZERO) > 0) {
+            insertEntry(vch, SAVING, null, "Saving " + who, BigDecimal.ZERO, save);
+        }
     }
 
     @Transactional
@@ -236,6 +295,33 @@ public class AccountService {
             assertOpen(date);
             long oldId = ((Number) row.get("id")).longValue();
             reverseVoucher(oldId, date, "Cancel collection");
+        }
+    }
+
+    @Transactional
+    public void postSavingReturn(long savingId, String borrower, BigDecimal amount, LocalDate date,
+                                 String payMode, Long bankId, String notes) {
+        assertOpen(date);
+        String mode = normalizeMode(payMode);
+        Long useBank = requireBankIfNeeded(mode, bankId);
+        BigDecimal out = decimal(amount);
+        if (out.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RuntimeException("Enter a valid return amount");
+        }
+        if ("BANK".equals(mode)) {
+            assertEnough(BANK, useBank, out, "Bank balance");
+        } else {
+            assertEnough(CASH, null, out, "Cash in hand");
+        }
+        String who = nz(borrower);
+        String narr = "Saving return " + who + (nz(notes).isBlank() ? "" : " - " + notes.trim());
+        long vch = insertVoucher("SAVING", date, out, narr, "Saving return", mode, useBank, null,
+                "SAVING_RETURN", savingId);
+        insertEntry(vch, SAVING, null, narr, out, BigDecimal.ZERO);
+        if ("BANK".equals(mode)) {
+            insertEntry(vch, BANK, useBank, narr, BigDecimal.ZERO, out);
+        } else {
+            insertEntry(vch, CASH, null, narr, BigDecimal.ZERO, out);
         }
     }
 
@@ -314,6 +400,7 @@ public class AccountService {
             list.add(account(BANK + ":" + bank.getId(), bank.getName()));
         }
         list.add(account(COLLECTION, "Collection"));
+        list.add(account(SAVING, "Member savings"));
         list.add(account(EXPENSE, "Expense"));
         return list;
     }
@@ -336,6 +423,9 @@ public class AccountService {
         }
         if (CASH.equals(raw)) {
             return cashBook(fromValue, toValue);
+        }
+        if (SAVING.equals(raw)) {
+            return book(SAVING, null, "Member savings", fromValue, toValue);
         }
         String name = COLLECTION.equals(raw) ? "Collection" : EXPENSE.equals(raw) ? "Expense" : raw;
         return book(raw, null, name, fromValue, toValue);

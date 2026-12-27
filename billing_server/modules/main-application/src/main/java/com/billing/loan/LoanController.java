@@ -69,6 +69,21 @@ public class LoanController {
         return ok(loanService.dashboard(from, to));
     }
 
+    @GetMapping("/savings")
+    public ResponseDO savings() {
+        return ok(loanService.savingCustomers());
+    }
+
+    @GetMapping("/savings/{borrowerId}")
+    public ResponseDO savingLedger(@PathVariable long borrowerId) {
+        return ok(loanService.savingLedger(borrowerId));
+    }
+
+    @PostMapping("/savings/{borrowerId}/settle")
+    public ResponseDO settleSaving(@PathVariable long borrowerId, @RequestBody CollectRequest request) {
+        return ok(loanService.settleSaving(borrowerId, request));
+    }
+
     @GetMapping("/payments")
     public ResponseDO payments(
             @RequestParam(defaultValue = "") String term,

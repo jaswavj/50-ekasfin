@@ -13,6 +13,7 @@ public class BorrowerLoanDetail extends TrackerLoanData {
     private String idNo;
     private String nomineeName;
     private String nomineePhone;
+    private String nomineeRelation;
     private String nomineeAddress;
     private String notes;
     private Double profitAmount;

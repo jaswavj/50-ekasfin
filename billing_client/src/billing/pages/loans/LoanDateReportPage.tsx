@@ -20,6 +20,7 @@ type LoanRow = {
   collectionType: string;
   scheduleLabel: string;
   loanAmount: number;
+  savingAmount?: number;
   installmentAmount: number;
   installmentCount: number;
   paidCount: number;
@@ -27,6 +28,7 @@ type LoanRow = {
   totalAmount: number;
   remaining: number;
   issueDate: string;
+  emiStartDate?: string;
   nextDueDate: string;
   closed: boolean;
   status: string;
@@ -151,16 +153,19 @@ const LoanDateReportPage: React.FC = () => {
           idNo: string;
           nomineeName: string;
           nomineePhone: string;
+          nomineeRelation?: string;
           nomineeAddress: string;
           notes: string;
           collectionType: string;
           scheduleLabel: string;
           loanAmount: number;
+          savingAmount?: number;
           installmentAmount: number;
           installmentCount: number;
           totalAmount: number;
           profitAmount: number;
           issueDate: string;
+          emiStartDate?: string;
           nextDueDate: string;
         }>;
       }>(res);
@@ -179,8 +184,10 @@ const LoanDateReportPage: React.FC = () => {
         idNo: loan.idNo || detail.idNo,
         nomineeName: loan.nomineeName || '',
         nomineePhone: loan.nomineePhone || '',
+        nomineeRelation: loan.nomineeRelation || '',
         nomineeAddress: loan.nomineeAddress || '',
         loanAmount: Number(loan.loanAmount || 0),
+        savingAmount: Number(loan.savingAmount || 0),
         collectionType: String(loan.collectionType || '').replace(/^\w/, (c) => c.toUpperCase()),
         collectionDayLabel: loan.scheduleLabel || '',
         installmentCount: Number(loan.installmentCount || 0),
@@ -188,7 +195,8 @@ const LoanDateReportPage: React.FC = () => {
         totalAmount: Number(loan.totalAmount || 0),
         profitAmount: Number(loan.profitAmount || 0),
         issueDate: fmtDate(loan.issueDate),
-        lastDate: lastCollectionDate(loan.issueDate, loan.collectionType, Number(loan.installmentCount || 0)),
+        emiStartDate: fmtDate(loan.emiStartDate || loan.issueDate),
+        lastDate: lastCollectionDate(loan.emiStartDate || loan.issueDate, loan.collectionType, Number(loan.installmentCount || 0)),
         notes: loan.notes || '',
       });
     } catch (err) {

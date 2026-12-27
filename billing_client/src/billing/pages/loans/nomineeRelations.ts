@@ -1,0 +1,17 @@
+export const NOMINEE_RELATIONS = [
+  'Father',
+  'Mother',
+  'Son',
+  'Daughter',
+  'Wife',
+  'Husband',
+  'Grandfather',
+  'Grandmother',
+  'Friends',
+  'Brother',
+  'Sister',
+  'Father in law',
+  'Mother in law',
+  'Brother in law',
+  'Sister in law',
+];

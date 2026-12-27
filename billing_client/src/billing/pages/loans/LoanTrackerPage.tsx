@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import { accData, accError, accountApi } from '../../../api/accounts/account-api-service';
-import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf, paidInLabel } from '../../../api/loans/loan-api-service';
 import { routerPathNames } from '../../../routes/routerPathNames';
 import '../master/Master.css';
 import '../accounts/Account.css';
@@ -25,6 +25,9 @@ type TrackerLoan = {
   collectionDay: number | null;
   scheduleLabel: string;
   loanAmount: number;
+  savingAmount?: number;
+  savingCollected?: number;
+  borrowerSavingTotal?: number;
   installmentAmount: number;
   installmentCount: number;
   paidCount: number;
@@ -35,6 +38,7 @@ type TrackerLoan = {
   currentDue: number;
   currentBalance: number;
   issueDate: string;
+  emiStartDate?: string;
   nextDueDate: string;
   overdueDays: number;
   todayDue: boolean;
@@ -45,10 +49,14 @@ type TrackerLoan = {
 type CollectionRow = {
   id: number;
   amount: number;
+  savingAmount?: number;
   collectedOn: string;
   notes: string;
   payMode?: string;
   bankName?: string;
+  creditPayMode?: string;
+  creditBankName?: string;
+  paidIn?: string;
   installmentNo?: number;
   statusLabel?: string;
   detail?: string;
@@ -63,6 +71,24 @@ const FILTERS: { id: FilterType; label: string }[] = [
 
 const money = (n: number) =>
   Number(n || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+const cashBankName = (mode: 'CASH' | 'BANK', id: string, banks: Array<{ id: number; name: string }>) =>
+  mode === 'BANK' ? (banks.find((row) => String(row.id) === id)?.name || 'bank') : 'Cash in hand';
+
+const currentEmiNo = (row: TrackerLoan) => {
+  const paid = Number(row.paidCount || 0);
+  return Number(row.currentBalance || 0) > 0 ? paid + 1 : Math.max(paid, 1);
+};
+
+const defaultSaveCollected = (row: TrackerLoan, items: CollectionRow[]) => {
+  const save = Number(row.savingAmount || 0);
+  if (save <= 0) return '0';
+  const emiNo = currentEmiNo(row);
+  const already = items.some(
+    (item) => Number(item.installmentNo || 0) === emiNo && Number(item.savingAmount || 0) > 0
+  );
+  return already ? '0' : String(save);
+};
 
 const todayIso = () => {
   const d = new Date();
@@ -105,11 +131,20 @@ const LoanTrackerPage: React.FC = () => {
   const [selected, setSelected] = useState<TrackerLoan | null>(null);
   const [history, setHistory] = useState<CollectionRow[]>([]);
   const [amount, setAmount] = useState('');
+  const [saveAmt, setSaveAmt] = useState('0');
+  const [useSaveAmt, setUseSaveAmt] = useState('0');
+  const [useSaveOn, setUseSaveOn] = useState(todayIso());
+  const [useSavingOpen, setUseSavingOpen] = useState(false);
+  const [useDebitMode, setUseDebitMode] = useState<'CASH' | 'BANK'>('CASH');
+  const [useDebitBankId, setUseDebitBankId] = useState('');
+  const [useCreditMode, setUseCreditMode] = useState<'CASH' | 'BANK'>('CASH');
+  const [useCreditBankId, setUseCreditBankId] = useState('');
   const [collectedOn, setCollectedOn] = useState(todayIso());
   const [notes, setNotes] = useState('');
   const [payMode, setPayMode] = useState<'CASH' | 'BANK'>('CASH');
   const [bankId, setBankId] = useState('');
-  const [banks, setBanks] = useState<Array<{ id: number; name: string }>>([]);
+  const [banks, setBanks] = useState<Array<{ id: number; name: string; balance?: number }>>([]);
+  const [cashBalance, setCashBalance] = useState(0);
   const [saving, setSaving] = useState(false);
   const [receipt, setReceipt] = useState<CollectionPrintData | null>(null);
   const [todayPrint, setTodayPrint] = useState<TodayListPrintData | null>(null);
@@ -223,6 +258,14 @@ const LoanTrackerPage: React.FC = () => {
     navigate(`${routerPathNames.loans.borrowerReport}?${q.toString()}`);
   };
 
+  const clampUseSave = (raw: string, cap = 0) => {
+    const cleaned = raw.replace(/[^\d.]/g, '');
+    if (!cleaned) return '';
+    const n = Number(cleaned);
+    if (!Number.isFinite(n) || n < 0) return '0';
+    return n > cap ? String(cap) : cleaned;
+  };
+
   const openCollect = async (row: TrackerLoan) => {
     setSelected(row);
     const remaining = Number(row.remaining || 0);
@@ -230,27 +273,39 @@ const LoanTrackerPage: React.FC = () => {
     const emi = Number(row.installmentAmount || 0);
     const next = due > 0 ? due : remaining > 0 && emi > 0 ? Math.min(emi, remaining) : remaining;
     setAmount(next > 0 ? String(next) : '');
+    setSaveAmt(Number(row.savingAmount || 0) > 0 ? String(row.savingAmount) : '0');
+    setUseSaveAmt('0');
+    setUseSavingOpen(false);
     setCollectedOn(todayIso());
     setNotes('');
     setPayMode('CASH');
     setHistory([]);
-    accountApi.banks(true)
+    accountApi.balances()
       .then((res) => {
-        const list = accData<Array<{ id: number; name: string }>>(res) || [];
+        const data = accData<{ cash: number; banks: Array<{ id: number; name: string; balance?: number }> }>(res);
+        const list = data.banks || [];
+        setCashBalance(Number(data.cash || 0));
         setBanks(list);
         setBankId(list[0] ? String(list[0].id) : '');
       })
-      .catch((err) => toast.error(accError(err, 'Could not load banks')));
+      .catch((err) => toast.error(accError(err, 'Could not load balances')));
     try {
       const res = await loanApi.collections(row.id);
-      setHistory(loanData<CollectionRow[]>(res) || []);
+      const items = loanData<CollectionRow[]>(res) || [];
+      setHistory(items);
+      setSaveAmt(defaultSaveCollected(row, items));
     } catch {
       setHistory([]);
+      setSaveAmt(Number(row.savingAmount || 0) > 0 ? String(row.savingAmount) : '0');
     }
   };
 
   const closeCollect = () => {
     if (saving) return;
+    if (useSavingOpen) {
+      setUseSavingOpen(false);
+      return;
+    }
     setSelected(null);
     setHistory([]);
     setNotes('');
@@ -262,6 +317,11 @@ const LoanTrackerPage: React.FC = () => {
     const value = Number(amount);
     if (!value || value <= 0) {
       toast.warning('Enter collection amount');
+      return;
+    }
+    const saveValue = Number(saveAmt) || 0;
+    if (saveValue < 0) {
+      toast.warning('Saving collected cannot be negative');
       return;
     }
     if (value > Number(selected.remaining || 0) + 0.001) {
@@ -284,12 +344,17 @@ const LoanTrackerPage: React.FC = () => {
         closed: boolean;
       }>(await loanApi.collect(selected.id, {
         amount: value,
+        savingAmount: saveValue,
         collectedOn,
         notes: notes.trim(),
         payMode,
         bankId: payMode === 'BANK' ? Number(bankId) : null,
       }));
-      toast.success(`Collected ₹${money(value)} from ${selected.borrowerName}`);
+      toast.success(
+        saveValue > 0
+          ? `Collected ₹${money(value)} + saving ₹${money(saveValue)} from ${selected.borrowerName}`
+          : `Collected ₹${money(value)} from ${selected.borrowerName}`
+      );
       const list = await load(type, term);
       const updated = list.find((row) => row.id === selected.id) || selected;
       let payments = history;
@@ -299,7 +364,7 @@ const LoanTrackerPage: React.FC = () => {
       } catch {
         payments = [
           ...history,
-          { id: Date.now(), amount: value, collectedOn, notes: notes.trim() },
+          { id: Date.now(), amount: value, savingAmount: saveValue, collectedOn, notes: notes.trim() },
         ];
       }
       setReceipt({
@@ -316,9 +381,15 @@ const LoanTrackerPage: React.FC = () => {
         totalAmount: Number(updated.totalAmount || 0),
         remaining: Number(saved.remaining ?? updated.remaining ?? 0),
         issueDate: updated.issueDate,
+        emiStartDate: updated.emiStartDate || updated.issueDate,
         nextDueDate: updated.nextDueDate,
         closed: Boolean(saved.closed ?? updated.closed),
         paidNow: value,
+        savingNow: saveValue,
+        paidIn: paidInLabel({
+          payMode,
+          bankName: banks.find((row) => String(row.id) === bankId)?.name,
+        }),
         collectedOn,
         paymentNotes: notes.trim(),
         payments,
@@ -328,6 +399,130 @@ const LoanTrackerPage: React.FC = () => {
       setNotes('');
     } catch (err) {
       toast.error(loanError(err, 'Could not save collection'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const useSaveCap = selected
+    ? Math.min(
+      Number(selected.borrowerSavingTotal || 0),
+      Number(selected.currentBalance || selected.installmentAmount || 0) || Number(selected.remaining || 0)
+    )
+    : 0;
+
+  const accountNow = (mode: 'CASH' | 'BANK', id: string) =>
+    mode === 'CASH' ? cashBalance : Number(banks.find((row) => String(row.id) === id)?.balance || 0);
+
+  const accountAfter = (mode: 'CASH' | 'BANK', id: string) => {
+    const pay = Number(useSaveAmt) || 0;
+    let next = accountNow(mode, id);
+    if (useDebitMode === mode && (mode === 'CASH' || useDebitBankId === id)) next += pay;
+    if (useCreditMode === mode && (mode === 'CASH' || useCreditBankId === id)) next -= pay;
+    return next;
+  };
+
+  const useCreditAfter = accountAfter(useCreditMode, useCreditBankId);
+  const useCreditShort = (Number(useSaveAmt) || 0) > 0 && useCreditAfter < -0.001;
+
+  const openUseSaving = () => {
+    if (!selected) return;
+    if (Number(selected.borrowerSavingTotal || 0) <= 0) {
+      toast.warning('No saving balance');
+      return;
+    }
+    setUseSaveAmt(useSaveCap > 0 ? String(useSaveCap) : '');
+    setUseSaveOn(todayIso());
+    setUseDebitMode('CASH');
+    setUseCreditMode('CASH');
+    setUseDebitBankId(banks[0] ? String(banks[0].id) : '');
+    setUseCreditBankId(banks[0] ? String(banks[0].id) : '');
+    setUseSavingOpen(true);
+    accountApi.balances()
+      .then((res) => {
+        const data = accData<{ cash: number; banks: Array<{ id: number; name: string; balance?: number }> }>(res);
+        const list = data.banks || [];
+        setCashBalance(Number(data.cash || 0));
+        setBanks(list);
+        setUseDebitBankId((prev) => (prev && list.some((row) => String(row.id) === prev) ? prev : (list[0] ? String(list[0].id) : '')));
+        setUseCreditBankId((prev) => (prev && list.some((row) => String(row.id) === prev) ? prev : (list[0] ? String(list[0].id) : '')));
+      })
+      .catch((err) => toast.error(accError(err, 'Could not load balances')));
+  };
+
+  const onUseSaving = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selected) return;
+    const value = Number(useSaveAmt);
+    const balance = Number(selected.borrowerSavingTotal || 0);
+    if (!value || value <= 0) {
+      toast.warning('Enter how much saving to use');
+      return;
+    }
+    if (value > balance + 0.001) {
+      toast.warning('Cannot use more than saving balance');
+      return;
+    }
+    if (value > Number(selected.remaining || 0) + 0.001) {
+      toast.warning('Cannot use more than loan remaining');
+      return;
+    }
+    if (!useSaveOn) {
+      toast.warning('Date is required');
+      return;
+    }
+    if (useDebitMode === 'BANK' && !useDebitBankId) {
+      toast.warning('Select debit bank');
+      return;
+    }
+    if (useCreditMode === 'BANK' && !useCreditBankId) {
+      toast.warning('Select credit bank');
+      return;
+    }
+    if (useCreditShort) {
+      toast.warning(`${cashBankName(useCreditMode, useCreditBankId, banks)} is only ₹${money(accountNow(useCreditMode, useCreditBankId))}`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const saved = loanData<{ remaining: number; paidCount: number; closed: boolean }>(
+        await loanApi.collect(selected.id, {
+          amount: value,
+          savingAmount: 0,
+          useSavingAmount: value,
+          collectedOn: useSaveOn,
+          notes: 'EMI from saving',
+          payMode: useDebitMode,
+          bankId: useDebitMode === 'BANK' ? Number(useDebitBankId) : null,
+          creditPayMode: useCreditMode,
+          creditBankId: useCreditMode === 'BANK' ? Number(useCreditBankId) : null,
+        })
+      );
+      toast.success(`Used saving ₹${money(value)} for EMI · ${selected.borrowerName}`);
+      const list = await load(type, term);
+      const updated = list.find((row) => row.id === selected.id);
+      let items: CollectionRow[] = [];
+      try {
+        const hist = await loanApi.collections(selected.id);
+        items = loanData<CollectionRow[]>(hist) || [];
+        setHistory(items);
+      } catch {
+        setHistory([]);
+      }
+      setUseSavingOpen(false);
+      if (updated) {
+        setSelected(updated);
+        const due = Number(updated.currentBalance || 0);
+        const emi = Number(updated.installmentAmount || 0);
+        const remaining = Number(updated.remaining || 0);
+        const next = due > 0 ? due : remaining > 0 && emi > 0 ? Math.min(emi, remaining) : remaining;
+        setAmount(next > 0 ? String(next) : '');
+        setSaveAmt(defaultSaveCollected(updated, items));
+      } else if (saved.closed) {
+        setSelected(null);
+      }
+    } catch (err) {
+      toast.error(loanError(err, 'Could not use saving'));
     } finally {
       setSaving(false);
     }
@@ -401,7 +596,12 @@ const LoanTrackerPage: React.FC = () => {
                   <strong>{fmtDate(row.nextDueDate)}</strong>
                   {row.todayDue ? <em className="loan-today-tag">Today</em> : null}
                 </td>
-                <td className="num" data-label="EMI">₹{money(row.installmentAmount)}</td>
+                <td className="num" data-label="EMI">
+                  ₹{money(row.installmentAmount)}
+                  {Number(row.savingAmount || 0) > 0 ? (
+                    <div className="loan-sub">Saving ₹{money(row.savingAmount || 0)}</div>
+                  ) : null}
+                </td>
                 <td data-label="Paid">
                   {row.paidCount}/{row.installmentCount}
                   {Number(row.currentPaid || 0) > 0 ? (
@@ -632,7 +832,12 @@ const LoanTrackerPage: React.FC = () => {
                   </td>
                   <td className="loan-date" data-label="Issue">{fmtDate(row.issueDate)}</td>
                   <td className="num" data-label="Loan">₹{money(row.loanAmount)}</td>
-                  <td className="num" data-label="EMI">₹{money(row.installmentAmount)}</td>
+                  <td className="num" data-label="EMI">
+                  ₹{money(row.installmentAmount)}
+                  {Number(row.savingAmount || 0) > 0 ? (
+                    <div className="loan-sub">Saving ₹{money(row.savingAmount || 0)}</div>
+                  ) : null}
+                </td>
                   <td className="num" data-label="Due today">₹{money(row.currentBalance)}</td>
                   <td className="num" data-label="Remaining">₹{money(row.remaining)}</td>
                   <td className="loan-paid" data-label="Paid">
@@ -670,7 +875,12 @@ const LoanTrackerPage: React.FC = () => {
                     <strong>{fmtDate(row.nextDueDate)}</strong>
                     {row.todayDue && !row.closed ? <em className="loan-today-tag">Today</em> : null}
                   </td>
-                  <td className="num" data-label="EMI">₹{money(row.installmentAmount)}</td>
+                  <td className="num" data-label="EMI">
+                  ₹{money(row.installmentAmount)}
+                  {Number(row.savingAmount || 0) > 0 ? (
+                    <div className="loan-sub">Saving ₹{money(row.savingAmount || 0)}</div>
+                  ) : null}
+                </td>
                   <td data-label="Paid">
                     {row.paidCount}/{row.installmentCount}
                     {Number(row.currentPaid || 0) > 0 ? (
@@ -741,6 +951,17 @@ const LoanTrackerPage: React.FC = () => {
                   <em className="loan-sub">{selected.paidCount || 0}/{selected.installmentCount || 0} EMIs complete</em>
                 </div>
               </div>
+              <div className="loan-save-hl">
+                <span>Saving balance</span>
+                <strong>₹{money(selected.borrowerSavingTotal || 0)}</strong>
+                {Number(selected.borrowerSavingTotal || 0) > 0 && !selected.closed ? (
+                  <button type="button" className="mst-btn mst-btn-green" onClick={openUseSaving}>
+                    Use saving
+                  </button>
+                ) : (
+                  <em>No balance to use</em>
+                )}
+              </div>
               <div className="mst-form">
                 <div className="mst-fg">
                   <label>Collection amount <span className="req">*</span></label>
@@ -749,6 +970,15 @@ const LoanTrackerPage: React.FC = () => {
                     value={amount}
                     inputMode="decimal"
                     onChange={(e) => setAmount(e.target.value.replace(/[^\d.]/g, ''))}
+                  />
+                </div>
+                <div className="mst-fg">
+                  <label>Saving collected</label>
+                  <input
+                    className="mst-inp"
+                    value={saveAmt}
+                    inputMode="decimal"
+                    onChange={(e) => setSaveAmt(e.target.value.replace(/[^\d.]/g, ''))}
                   />
                 </div>
                 <div className="mst-fg">
@@ -761,7 +991,7 @@ const LoanTrackerPage: React.FC = () => {
                   />
                 </div>
                 <div className="mst-fg span-2">
-                  <label>Received in</label>
+                  <label>Received in {payMode === 'BANK' ? '(Bank account)' : '(Cash in hand)'}</label>
                   <div className="acc-pay">
                     <button type="button" className={payMode === 'CASH' ? 'on' : ''} onClick={() => setPayMode('CASH')}>Cash</button>
                     <button type="button" className={payMode === 'BANK' ? 'on' : ''} onClick={() => setPayMode('BANK')}>Bank</button>
@@ -788,9 +1018,17 @@ const LoanTrackerPage: React.FC = () => {
                   />
                 </div>
               </div>
+              <div className="sav-post">
+                <div><span>EMI → Collection</span><strong>₹{money(Number(amount) || 0)}</strong></div>
+                <div>
+                  <span>To {payMode === 'BANK' ? (banks.find((row) => String(row.id) === bankId)?.name || 'bank') : 'cash in hand'}</span>
+                  <strong>₹{money((Number(amount) || 0) + (Number(saveAmt) || 0))}</strong>
+                </div>
+                {Number(saveAmt) > 0 ? <div><span>New saving → Member savings</span><strong>₹{money(Number(saveAmt) || 0)}</strong></div> : null}
+              </div>
               <div className="loan-modal-actions">
                 <button type="submit" className="mst-btn mst-btn-green" disabled={saving}>
-                  {saving ? 'Saving…' : 'Save collection'}
+                  {saving ? 'Saving…' : `Save collection · ₹${money((Number(amount) || 0) + (Number(saveAmt) || 0))}`}
                 </button>
               </div>
               <div className="loan-history">
@@ -803,7 +1041,9 @@ const LoanTrackerPage: React.FC = () => {
                       <tr>
                         <th>Date</th>
                         <th className="num">Amount</th>
+                        <th className="num">Saving</th>
                         <th>Installment</th>
+                        <th>Paid in</th>
                         <th>Notes</th>
                       </tr>
                     </thead>
@@ -812,18 +1052,153 @@ const LoanTrackerPage: React.FC = () => {
                         <tr key={item.id}>
                           <td>{fmtDate(item.collectedOn)}</td>
                           <td className="num">₹{money(item.amount)}</td>
+                          <td className="num">{Number(item.savingAmount || 0) > 0 ? `₹${money(item.savingAmount || 0)}` : '—'}</td>
                           <td>
                             <span className={`loan-status ${(item.statusLabel || '').toLowerCase()}`}>
                               {item.statusLabel || 'Paid'}
                             </span>
                             <div className="loan-sub">{item.detail || (item.installmentNo ? `EMI ${item.installmentNo}` : '—')}</div>
                           </td>
+                          <td>{paidInLabel(item)}</td>
                           <td>{item.notes || '—'}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 )}
+              </div>
+            </div>
+          </form>
+        </LoanOverlay>
+      ) : null}
+
+      {selected && useSavingOpen ? (
+        <LoanOverlay onClose={() => !saving && setUseSavingOpen(false)}>
+          <form className="loan-modal" onClick={(e) => e.stopPropagation()} onSubmit={onUseSaving}>
+            <div className="mst-card-h">
+              Use saving
+              <button type="button" className="mst-btn mst-btn-outline" disabled={saving} onClick={() => setUseSavingOpen(false)}>
+                Close
+              </button>
+            </div>
+            <div className="mst-card-b">
+              <div className="loan-collect-head">
+                <div>
+                  <strong>{selected.borrowerName}</strong>
+                  <div className="loan-sub">{selected.phone} · {loanIdOf(selected)}</div>
+                </div>
+              </div>
+              <div className="loan-save-hl">
+                <span>Saving balance</span>
+                <strong>₹{money(selected.borrowerSavingTotal || 0)}</strong>
+                <em>This EMI left ₹{money(selected.currentBalance || 0)}</em>
+              </div>
+              <div className="mst-form">
+                <div className="mst-fg">
+                  <label>Use amount <span className="req">*</span></label>
+                  <input
+                    className="mst-inp"
+                    value={useSaveAmt}
+                    inputMode="decimal"
+                    disabled={saving}
+                    onChange={(e) => setUseSaveAmt(clampUseSave(e.target.value, useSaveCap))}
+                  />
+                  <em className="loan-sub">Max ₹{money(useSaveCap)}</em>
+                </div>
+                <div className="mst-fg">
+                  <label>Date <span className="req">*</span></label>
+                  <input
+                    className="mst-inp"
+                    type="date"
+                    value={useSaveOn}
+                    disabled={saving}
+                    onChange={(e) => setUseSaveOn(e.target.value)}
+                  />
+                </div>
+                <div className="mst-fg">
+                  <label>Debit account <span className="req">*</span></label>
+                  <div className="acc-pay">
+                    <button type="button" className={useDebitMode === 'CASH' ? 'on' : ''} disabled={saving} onClick={() => setUseDebitMode('CASH')}>Cash</button>
+                    <button type="button" className={useDebitMode === 'BANK' ? 'on' : ''} disabled={saving} onClick={() => setUseDebitMode('BANK')}>Bank</button>
+                  </div>
+                  {useDebitMode === 'BANK' ? (
+                    <select className="mst-sel" value={useDebitBankId} disabled={saving} onChange={(e) => setUseDebitBankId(e.target.value)}>
+                      <option value="">Select bank</option>
+                      {banks.map((row) => (
+                        <option key={row.id} value={row.id}>{row.name} · ₹{money(Number(row.balance || 0))}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <em className="loan-sub">Now ₹{money(cashBalance)}</em>
+                  )}
+                </div>
+                <div className="mst-fg">
+                  <label>Credit account <span className="req">*</span></label>
+                  <div className="acc-pay">
+                    <button type="button" className={useCreditMode === 'CASH' ? 'on' : ''} disabled={saving} onClick={() => setUseCreditMode('CASH')}>Cash</button>
+                    <button type="button" className={useCreditMode === 'BANK' ? 'on' : ''} disabled={saving} onClick={() => setUseCreditMode('BANK')}>Bank</button>
+                  </div>
+                  {useCreditMode === 'BANK' ? (
+                    <select className="mst-sel" value={useCreditBankId} disabled={saving} onChange={(e) => setUseCreditBankId(e.target.value)}>
+                      <option value="">Select bank</option>
+                      {banks.map((row) => (
+                        <option key={row.id} value={row.id}>{row.name} · ₹{money(Number(row.balance || 0))}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <em className="loan-sub">Now ₹{money(cashBalance)}</em>
+                  )}
+                </div>
+              </div>
+              <div className="sav-post">
+                <div>
+                  <span>Debit · {cashBankName(useDebitMode, useDebitBankId, banks)}</span>
+                  <strong>₹{money(Number(useSaveAmt) || 0)}</strong>
+                  <em className="loan-sub">Now ₹{money(accountNow(useDebitMode, useDebitBankId))} · After ₹{money(accountAfter(useDebitMode, useDebitBankId))}</em>
+                </div>
+                <div>
+                  <span>Credit · {cashBankName(useCreditMode, useCreditBankId, banks)}</span>
+                  <strong>₹{money(Number(useSaveAmt) || 0)}</strong>
+                  <em className="loan-sub" style={useCreditShort ? { color: '#b91c1c' } : undefined}>
+                    Now ₹{money(accountNow(useCreditMode, useCreditBankId))} · After ₹{money(useCreditAfter)}
+                  </em>
+                </div>
+              </div>
+              <div className="sav-after">
+                {[
+                  ...(useDebitMode === 'CASH' || useCreditMode === 'CASH'
+                    ? [{
+                        key: 'cash',
+                        name: 'Cash in hand',
+                        now: cashBalance,
+                        after: accountAfter('CASH', ''),
+                        short: useCreditMode === 'CASH' && useCreditShort,
+                      }]
+                    : []),
+                  ...banks
+                    .filter((row) =>
+                      (useDebitMode === 'BANK' && useDebitBankId === String(row.id))
+                      || (useCreditMode === 'BANK' && useCreditBankId === String(row.id))
+                    )
+                    .map((row) => ({
+                      key: String(row.id),
+                      name: row.name,
+                      now: Number(row.balance || 0),
+                      after: accountAfter('BANK', String(row.id)),
+                      short: useCreditMode === 'BANK' && useCreditBankId === String(row.id) && useCreditShort,
+                    })),
+                ].map((row) => (
+                  <div key={row.key} className={`sav-after-row is-on${row.short ? ' is-short' : ''}`}>
+                    <span>{row.name}</span>
+                    <strong>₹{money(row.now)}</strong>
+                    <em>After ₹{money(row.after)}</em>
+                  </div>
+                ))}
+              </div>
+              <div className="loan-modal-actions">
+                <button type="submit" className="mst-btn mst-btn-green" disabled={saving || useSaveCap <= 0 || useCreditShort}>
+                  {saving ? 'Saving…' : `Use saving · ₹${money(Number(useSaveAmt) || 0)}`}
+                </button>
               </div>
             </div>
           </form>

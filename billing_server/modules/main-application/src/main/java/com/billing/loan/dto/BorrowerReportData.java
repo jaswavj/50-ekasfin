@@ -19,5 +19,6 @@ public class BorrowerReportData {
     private Double totalCollectable;
     private Double totalPaid;
     private Double totalBalance;
+    private Double totalSaving;
     private List<BorrowerLoanDetail> loans = new ArrayList<>();
 }

@@ -17,7 +17,7 @@ public final class BranchSql {
     );
 
     private static final Set<String> TABLES = Set.of(
-            "users", "borrowers", "loans", "loan_collections", "loan_documents",
+            "users", "borrowers", "loans", "loan_collections", "loan_documents", "borrower_savings",
             "acc_banks", "acc_vouchers", "acc_entries", "acc_day_end"
     );
 

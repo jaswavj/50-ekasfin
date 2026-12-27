@@ -7,6 +7,7 @@ export const routerPathNames = {
     borrowerReport: '/app/loans/report',
     dateReport: '/app/loans/date-report',
     paymentHistory: '/app/loans/payments',
+    savings: '/app/savings',
   },
   users: {
     create: '/app/users/create',

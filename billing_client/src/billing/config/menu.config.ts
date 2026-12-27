@@ -16,6 +16,7 @@ export const MENU_MODULE = {
   borrowerReport: 3,
   loanReport: 4,
   paymentHistory: 5,
+  savings: 8,
   accounts: 6,
   admin: 7,
 } as const;
@@ -51,6 +52,9 @@ const leafIds = (item: MenuItemConfig): number[] => {
 /** Parent-only grants (old users) unlock every child of that group. */
 export const expandModuleIds = (moduleIds: number[] | undefined): Set<number> => {
   const allowed = new Set((moduleIds || []).map(Number));
+  if ([1, 2, 3, 4, 5].some((id) => allowed.has(id))) {
+    allowed.add(MENU_MODULE.savings);
+  }
   for (const group of billingMenuConfig) {
     const children = leafIds(group);
     if (children.length === 0) continue;
@@ -169,6 +173,13 @@ export const billingMenuConfig: MenuItemConfig[] = [
     icon: 'fas fa-receipt',
     moduleId: MENU_MODULE.paymentHistory,
     url: routerPathNames.loans.paymentHistory,
+  },
+  {
+    id: 'customer-savings',
+    name: 'Savings',
+    icon: 'fas fa-piggy-bank',
+    moduleId: MENU_MODULE.savings,
+    url: routerPathNames.loans.savings,
   },
   {
     id: 'accounts',

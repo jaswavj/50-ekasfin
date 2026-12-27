@@ -12,12 +12,15 @@ public class SaveLoanRequest {
     private String idNo;
     private String nomineeName;
     private String nomineePhone;
+    private String nomineeRelation;
     private String nomineeAddress;
     private Double loanAmount;
+    private Double savingAmount;
     private String collectionType;
     private Integer collectionDay;
     private Integer installmentCount;
     private Double installmentAmount;
     private String issueDate;
+    private String emiStartDate;
     private String notes;
 }

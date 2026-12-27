@@ -16,6 +16,9 @@ import com.billing.loan.dto.DashboardTypeSlice;
 import com.billing.loan.dto.LoanDateReportData;
 import com.billing.loan.dto.SaveLoanRequest;
 import com.billing.loan.dto.SaveLoanResult;
+import com.billing.loan.dto.SavingCustomerData;
+import com.billing.loan.dto.SavingEntryData;
+import com.billing.loan.dto.SavingLedgerData;
 import com.billing.loan.dto.TrackerLoanData;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -31,6 +34,8 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.Date;
 import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.time.YearMonth;
@@ -39,6 +44,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,6 +58,23 @@ public class LoanService {
 
     private static final Set<String> TYPES = Set.of("daily", "weekly", "monthly");
     private static final String LOAN_NO_PREFIX = "EK";
+    private static final Map<String, String> NOMINEE_RELATIONS = Map.ofEntries(
+            Map.entry("father", "Father"),
+            Map.entry("mother", "Mother"),
+            Map.entry("son", "Son"),
+            Map.entry("daughter", "Daughter"),
+            Map.entry("wife", "Wife"),
+            Map.entry("husband", "Husband"),
+            Map.entry("grandfather", "Grandfather"),
+            Map.entry("grandmother", "Grandmother"),
+            Map.entry("friends", "Friends"),
+            Map.entry("brother", "Brother"),
+            Map.entry("sister", "Sister"),
+            Map.entry("father in law", "Father in law"),
+            Map.entry("mother in law", "Mother in law"),
+            Map.entry("brother in law", "Brother in law"),
+            Map.entry("sister in law", "Sister in law")
+    );
 
     private final JdbcTemplate jdbcTemplate;
     private final AccountService accountService;
@@ -88,14 +111,17 @@ public class LoanService {
                             + "id_no VARCHAR(64) DEFAULT NULL, "
                             + "nominee_name VARCHAR(255) DEFAULT NULL, "
                             + "nominee_phone VARCHAR(32) DEFAULT NULL, "
+                            + "nominee_relation VARCHAR(64) DEFAULT NULL, "
                             + "nominee_address TEXT, "
                             + "loan_amount DECIMAL(12,2) NOT NULL, "
+                            + "saving_amount DECIMAL(12,2) NOT NULL DEFAULT 0, "
                             + "collection_type VARCHAR(16) NOT NULL, "
                             + "collection_day INT DEFAULT NULL, "
                             + "installment_count INT NOT NULL, "
                             + "installment_amount DECIMAL(12,2) NOT NULL, "
                             + "total_amount DECIMAL(12,2) NOT NULL, "
                             + "issue_date DATE NOT NULL, "
+                            + "emi_start_date DATE DEFAULT NULL, "
                             + "notes TEXT, "
                             + "uid INT NULL, "
                             + "branch_id INT DEFAULT NULL, "
@@ -106,6 +132,9 @@ public class LoanService {
                             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
             );
             ensureLoanNoColumn();
+            ensureColumn("loans", "nominee_relation", "VARCHAR(64) DEFAULT NULL AFTER nominee_phone");
+            ensureColumn("loans", "emi_start_date", "DATE DEFAULT NULL AFTER issue_date");
+            ensureColumn("loans", "saving_amount", "DECIMAL(12,2) NOT NULL DEFAULT 0 AFTER loan_amount");
             jdbcTemplate.execute(
                     "CREATE TABLE IF NOT EXISTS loan_collections ("
                             + "id INT UNSIGNED NOT NULL AUTO_INCREMENT, "
@@ -121,6 +150,24 @@ public class LoanService {
                             + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
             );
             ensureCollectionPayColumns();
+            jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS borrower_savings ("
+                            + "id INT UNSIGNED NOT NULL AUTO_INCREMENT, "
+                            + "borrower_id INT NOT NULL, "
+                            + "loan_id INT NULL, "
+                            + "collection_id INT NULL, "
+                            + "amount DECIMAL(12,2) NOT NULL, "
+                            + "collected_on DATE NOT NULL, "
+                            + "uid INT NULL, "
+                            + "branch_id INT DEFAULT NULL, "
+                            + "created_at DATETIME DEFAULT CURRENT_TIMESTAMP, "
+                            + "PRIMARY KEY (id), "
+                            + "KEY idx_saving_borrower (borrower_id), "
+                            + "KEY idx_saving_loan (loan_id), "
+                            + "KEY idx_saving_collection (collection_id)"
+                            + ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4"
+            );
+            ensureSavingSettleColumns();
         } catch (Exception ex) {
             log.warn("Could not ensure loan tables: {}", ex.getMessage());
         }
@@ -168,8 +215,10 @@ public class LoanService {
         String idNo = required(request.getIdNo(), "ID no is required");
         String nomineeName = required(request.getNomineeName(), "Nominee name is required");
         String nomineePhone = digits(required(request.getNomineePhone(), "Nominee phone is required"), "Nominee phone must be 10 digits");
+        String nomineeRelation = normalizeNomineeRelation(request.getNomineeRelation());
         String nomineeAddress = nz(request.getNomineeAddress()).trim();
         BigDecimal loanAmount = money(request.getLoanAmount(), "Enter a valid loan amount");
+        BigDecimal savingAmount = moneyNonNeg(request.getSavingAmount());
         String collectionType = normalizeType(request.getCollectionType());
         int count = request.getInstallmentCount() == null ? 0 : request.getInstallmentCount();
         if (count < 1) {
@@ -178,6 +227,9 @@ public class LoanService {
         BigDecimal installment = money(request.getInstallmentAmount(), "Enter each collection amount");
         Integer collectionDay = normalizeDay(collectionType, request.getCollectionDay());
         LocalDate issueDate = parseDate(request.getIssueDate());
+        LocalDate emiStartDate = parseDate(request.getEmiStartDate() == null || request.getEmiStartDate().isBlank()
+                ? request.getIssueDate()
+                : request.getEmiStartDate());
         String notes = nz(request.getNotes()).trim();
         BigDecimal total = installment.multiply(BigDecimal.valueOf(count)).setScale(2, RoundingMode.HALF_UP);
         if (total.compareTo(loanAmount) < 0) {
@@ -191,9 +243,9 @@ public class LoanService {
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
                     "INSERT INTO loans (loan_no, borrower_id, borrower_name, phone, address, id_type, id_no, "
-                            + "nominee_name, nominee_phone, nominee_address, loan_amount, collection_type, collection_day, "
-                            + "installment_count, installment_amount, total_amount, issue_date, notes, uid) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "nominee_name, nominee_phone, nominee_relation, nominee_address, loan_amount, saving_amount, collection_type, collection_day, "
+                            + "installment_count, installment_amount, total_amount, issue_date, emi_start_date, notes, uid) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS
             );
             ps.setString(1, loanNo);
@@ -205,23 +257,26 @@ public class LoanService {
             ps.setString(7, idNo);
             ps.setString(8, nomineeName);
             ps.setString(9, nomineePhone);
-            ps.setString(10, nomineeAddress);
-            ps.setBigDecimal(11, loanAmount);
-            ps.setString(12, collectionType);
+            ps.setString(10, nomineeRelation);
+            ps.setString(11, nomineeAddress);
+            ps.setBigDecimal(12, loanAmount);
+            ps.setBigDecimal(13, savingAmount);
+            ps.setString(14, collectionType);
             if (collectionDay == null) {
-                ps.setObject(13, null);
+                ps.setObject(15, null);
             } else {
-                ps.setInt(13, collectionDay);
+                ps.setInt(15, collectionDay);
             }
-            ps.setInt(14, count);
-            ps.setBigDecimal(15, installment);
-            ps.setBigDecimal(16, total);
-            ps.setDate(17, Date.valueOf(issueDate));
-            ps.setString(18, notes);
+            ps.setInt(16, count);
+            ps.setBigDecimal(17, installment);
+            ps.setBigDecimal(18, total);
+            ps.setDate(19, Date.valueOf(issueDate));
+            ps.setDate(20, Date.valueOf(emiStartDate));
+            ps.setString(21, notes);
             if (uid == null) {
-                ps.setObject(19, null);
+                ps.setObject(22, null);
             } else {
-                ps.setLong(19, uid);
+                ps.setLong(22, uid);
             }
             return ps;
         }, keys);
@@ -254,10 +309,13 @@ public class LoanService {
         String q = nz(term).trim();
         StringBuilder sql = new StringBuilder(
                 "SELECT l.id, IFNULL(l.loan_no,'') AS loan_no, l.borrower_id, l.borrower_name, l.phone, IFNULL(l.address,'') AS address, "
-                        + "l.collection_type, l.collection_day, l.loan_amount, l.installment_amount, "
+                        + "l.collection_type, l.collection_day, l.loan_amount, IFNULL(l.saving_amount,0) AS saving_amount, l.installment_amount, "
                         + "l.installment_count, l.total_amount, l.issue_date, "
+                        + "IFNULL(l.emi_start_date, l.issue_date) AS emi_start_date, "
                         + "(SELECT COUNT(*) FROM loan_collections c WHERE c.loan_id = l.id) AS paid_count, "
-                        + "IFNULL((SELECT SUM(c.amount) FROM loan_collections c WHERE c.loan_id = l.id), 0) AS paid_amount "
+                        + "IFNULL((SELECT SUM(c.amount) FROM loan_collections c WHERE c.loan_id = l.id), 0) AS paid_amount, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.loan_id = l.id), 0) AS saving_collected, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.borrower_id = l.borrower_id), 0) AS borrower_saving_total "
                         + "FROM loans l WHERE 1=1"
         );
         List<Object> args = new ArrayList<>();
@@ -290,10 +348,13 @@ public class LoanService {
         }
         List<TrackerLoanData> rows = jdbcTemplate.query(
                 "SELECT l.id, IFNULL(l.loan_no,'') AS loan_no, l.borrower_id, l.borrower_name, l.phone, IFNULL(l.address,'') AS address, "
-                        + "l.collection_type, l.collection_day, l.loan_amount, l.installment_amount, "
+                        + "l.collection_type, l.collection_day, l.loan_amount, IFNULL(l.saving_amount,0) AS saving_amount, l.installment_amount, "
                         + "l.installment_count, l.total_amount, l.issue_date, "
+                        + "IFNULL(l.emi_start_date, l.issue_date) AS emi_start_date, "
                         + "(SELECT COUNT(*) FROM loan_collections c WHERE c.loan_id = l.id) AS paid_count, "
-                        + "IFNULL((SELECT SUM(c.amount) FROM loan_collections c WHERE c.loan_id = l.id), 0) AS paid_amount "
+                        + "IFNULL((SELECT SUM(c.amount) FROM loan_collections c WHERE c.loan_id = l.id), 0) AS paid_amount, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.loan_id = l.id), 0) AS saving_collected, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.borrower_id = l.borrower_id), 0) AS borrower_saving_total "
                         + "FROM loans l WHERE l.issue_date >= ? AND l.issue_date <= ? ORDER BY l.issue_date DESC, l.id DESC",
                 (rs, i) -> mapTrackerRow(rs),
                 Date.valueOf(from),
@@ -500,11 +561,18 @@ public class LoanService {
         int day = rs.getInt("collection_day");
         row.setCollectionDay(rs.wasNull() ? null : day);
         row.setLoanAmount(moneyVal(rs.getBigDecimal("loan_amount")));
+        row.setSavingAmount(moneyVal(rs.getBigDecimal("saving_amount")));
+        row.setSavingCollected(moneyVal(rs.getBigDecimal("saving_collected")));
+        row.setBorrowerSavingTotal(moneyVal(rs.getBigDecimal("borrower_saving_total")));
         row.setInstallmentAmount(moneyVal(rs.getBigDecimal("installment_amount")));
         row.setInstallmentCount(rs.getInt("installment_count"));
         row.setTotalAmount(moneyVal(rs.getBigDecimal("total_amount")));
         Date issue = rs.getDate("issue_date");
         row.setIssueDate(issue == null ? null : issue.toLocalDate().toString());
+        Date emiStart = rs.getDate("emi_start_date");
+        row.setEmiStartDate(emiStart == null
+                ? row.getIssueDate()
+                : emiStart.toLocalDate().toString());
         row.setPaidCount(rs.getInt("paid_count"));
         row.setPaidAmount(moneyVal(rs.getBigDecimal("paid_amount")));
         return row;
@@ -541,11 +609,15 @@ public class LoanService {
                 "SELECT l.id, IFNULL(l.loan_no,'') AS loan_no, l.borrower_id, l.borrower_name, l.phone, IFNULL(l.address,'') AS address, "
                         + "IFNULL(l.id_type,'') AS id_type, IFNULL(l.id_no,'') AS id_no, "
                         + "IFNULL(l.nominee_name,'') AS nominee_name, IFNULL(l.nominee_phone,'') AS nominee_phone, "
+                        + "IFNULL(l.nominee_relation,'') AS nominee_relation, "
                         + "IFNULL(l.nominee_address,'') AS nominee_address, IFNULL(l.notes,'') AS notes, "
-                        + "l.loan_amount, l.collection_type, l.collection_day, l.installment_count, "
+                        + "l.loan_amount, IFNULL(l.saving_amount,0) AS saving_amount, l.collection_type, l.collection_day, l.installment_count, "
                         + "l.installment_amount, l.total_amount, l.issue_date, "
+                        + "IFNULL(l.emi_start_date, l.issue_date) AS emi_start_date, "
                         + "(SELECT COUNT(*) FROM loan_collections c WHERE c.loan_id = l.id) AS paid_count, "
-                        + "IFNULL((SELECT SUM(c.amount) FROM loan_collections c WHERE c.loan_id = l.id), 0) AS paid_amount "
+                        + "IFNULL((SELECT SUM(c.amount) FROM loan_collections c WHERE c.loan_id = l.id), 0) AS paid_amount, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.loan_id = l.id), 0) AS saving_collected, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.borrower_id = l.borrower_id), 0) AS borrower_saving_total "
                         + "FROM loans l WHERE "
         );
         List<Object> args = new ArrayList<>();
@@ -574,17 +646,25 @@ public class LoanService {
                     row.setIdNo(rs.getString("id_no"));
                     row.setNomineeName(rs.getString("nominee_name"));
                     row.setNomineePhone(rs.getString("nominee_phone"));
+                    row.setNomineeRelation(rs.getString("nominee_relation"));
                     row.setNomineeAddress(rs.getString("nominee_address"));
                     row.setNotes(rs.getString("notes"));
                     row.setCollectionType(nz(rs.getString("collection_type")).toLowerCase(Locale.ROOT));
                     int day = rs.getInt("collection_day");
                     row.setCollectionDay(rs.wasNull() ? null : day);
                     row.setLoanAmount(moneyVal(rs.getBigDecimal("loan_amount")));
+                    row.setSavingAmount(moneyVal(rs.getBigDecimal("saving_amount")));
+                    row.setSavingCollected(moneyVal(rs.getBigDecimal("saving_collected")));
+                    row.setBorrowerSavingTotal(moneyVal(rs.getBigDecimal("borrower_saving_total")));
                     row.setInstallmentAmount(moneyVal(rs.getBigDecimal("installment_amount")));
                     row.setInstallmentCount(rs.getInt("installment_count"));
                     row.setTotalAmount(moneyVal(rs.getBigDecimal("total_amount")));
                     Date issue = rs.getDate("issue_date");
                     row.setIssueDate(issue == null ? null : issue.toLocalDate().toString());
+                    Date emiStart = rs.getDate("emi_start_date");
+                    row.setEmiStartDate(emiStart == null
+                            ? row.getIssueDate()
+                            : emiStart.toLocalDate().toString());
                     row.setPaidCount(rs.getInt("paid_count"));
                     row.setPaidAmount(moneyVal(rs.getBigDecimal("paid_amount")));
                     return row;
@@ -633,6 +713,8 @@ public class LoanService {
         report.setTotalCollectable(totalCollectable.setScale(2, RoundingMode.HALF_UP).doubleValue());
         report.setTotalPaid(totalPaid.setScale(2, RoundingMode.HALF_UP).doubleValue());
         report.setTotalBalance(totalBalance.setScale(2, RoundingMode.HALF_UP).doubleValue());
+        Double savingTotal = loans.isEmpty() ? 0d : loans.get(0).getBorrowerSavingTotal();
+        report.setTotalSaving(savingTotal == null ? 0d : savingTotal);
         return report;
     }
 
@@ -649,8 +731,11 @@ public class LoanService {
         String loanNo = loanRows.isEmpty() ? "" : nz(loanRows.get(0).get("loan_no") == null ? null : loanRows.get(0).get("loan_no").toString());
         List<CollectionRow> rows = jdbcTemplate.query(
                 "SELECT c.id, c.amount, c.collected_on, IFNULL(c.notes,'') AS notes, "
-                        + "IFNULL(c.pay_mode,'CASH') AS pay_mode, c.bank_id, IFNULL(b.name,'') AS bank_name "
+                        + "IFNULL(c.pay_mode,'CASH') AS pay_mode, c.bank_id, IFNULL(b.name,'') AS bank_name, "
+                        + "IFNULL(c.credit_pay_mode,'') AS credit_pay_mode, c.credit_bank_id, IFNULL(cb.name,'') AS credit_bank_name, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.collection_id = c.id), 0) AS saving_amount "
                         + "FROM loan_collections c LEFT JOIN acc_banks b ON b.id = c.bank_id "
+                        + "LEFT JOIN acc_banks cb ON cb.id = c.credit_bank_id "
                         + "WHERE c.loan_id = ? ORDER BY c.collected_on ASC, c.id ASC",
                 (rs, i) -> {
                     CollectionRow row = new CollectionRow();
@@ -658,13 +743,11 @@ public class LoanService {
                     row.setLoanId(loanId);
                     row.setLoanNo(loanNo);
                     row.setAmount(moneyVal(rs.getBigDecimal("amount")));
+                    row.setSavingAmount(moneyVal(rs.getBigDecimal("saving_amount")));
                     Date on = rs.getDate("collected_on");
                     row.setCollectedOn(on == null ? null : on.toLocalDate().toString());
                     row.setNotes(rs.getString("notes"));
-                    row.setPayMode(rs.getString("pay_mode"));
-                    long bank = rs.getLong("bank_id");
-                    row.setBankId(rs.wasNull() ? null : bank);
-                    row.setBankName(rs.getString("bank_name"));
+                    applyPayMode(row, rs);
                     return row;
                 },
                 loanId
@@ -681,12 +764,16 @@ public class LoanService {
     public List<CollectionRow> paymentHistory(String term, Long borrowerId, String fromValue, String toValue) {
         String q = nz(term).trim();
         StringBuilder sql = new StringBuilder(
-                "SELECT c.id, c.loan_id, IFNULL(l.loan_no,'') AS loan_no, c.amount, c.collected_on, IFNULL(c.notes,'') AS notes, "
+                "SELECT c.id, c.loan_id, IFNULL(l.loan_no,'') AS loan_no, c.amount, "
+                        + "IFNULL((SELECT SUM(s.amount) FROM borrower_savings s WHERE s.collection_id = c.id), 0) AS saving_amount, "
+                        + "c.collected_on, IFNULL(c.notes,'') AS notes, "
                         + "IFNULL(c.pay_mode,'CASH') AS pay_mode, c.bank_id, IFNULL(b.name,'') AS bank_name, "
+                        + "IFNULL(c.credit_pay_mode,'') AS credit_pay_mode, c.credit_bank_id, IFNULL(cb.name,'') AS credit_bank_name, "
                         + "l.borrower_id, l.borrower_name, l.phone, l.installment_amount, l.installment_count, "
                         + "l.collection_type, l.collection_day "
                         + "FROM loan_collections c JOIN loans l ON l.id = c.loan_id "
-                        + "LEFT JOIN acc_banks b ON b.id = c.bank_id WHERE 1=1"
+                        + "LEFT JOIN acc_banks b ON b.id = c.bank_id "
+                        + "LEFT JOIN acc_banks cb ON cb.id = c.credit_bank_id WHERE 1=1"
         );
         List<Object> args = new ArrayList<>();
         if (borrowerId != null && borrowerId > 0) {
@@ -724,13 +811,11 @@ public class LoanService {
                     int day = rs.getInt("collection_day");
                     row.setScheduleLabel(scheduleLabel(type, rs.wasNull() ? null : day));
                     row.setAmount(moneyVal(rs.getBigDecimal("amount")));
+                    row.setSavingAmount(moneyVal(rs.getBigDecimal("saving_amount")));
                     Date on = rs.getDate("collected_on");
                     row.setCollectedOn(on == null ? null : on.toLocalDate().toString());
                     row.setNotes(rs.getString("notes"));
-                    row.setPayMode(rs.getString("pay_mode"));
-                    long bank = rs.getLong("bank_id");
-                    row.setBankId(rs.wasNull() ? null : bank);
-                    row.setBankName(rs.getString("bank_name"));
+                    applyPayMode(row, rs);
                     return row;
                 },
                 args.toArray()
@@ -818,15 +903,57 @@ public class LoanService {
         String notes = nz(request.getNotes()).trim();
         Long uid = currentUserId();
         KeyHolder keys = new GeneratedKeyHolder();
+        BigDecimal saving = moneyNonNeg(request.getSavingAmount());
+        BigDecimal useSaving = moneyNonNeg(request.getUseSavingAmount());
+        if (useSaving.compareTo(amount) > 0) {
+            throw new RuntimeException("Saving used cannot be more than collection amount");
+        }
+        long borrowerId = 0;
+        Object rawBorrowerId = loan.get("borrower_id");
+        if (rawBorrowerId instanceof Number n) {
+            borrowerId = n.longValue();
+        }
+        if (useSaving.compareTo(BigDecimal.ZERO) > 0) {
+            if (borrowerId <= 0) {
+                throw new RuntimeException("Borrower not found for saving");
+            }
+            BigDecimal available = savingBalance(borrowerId);
+            if (useSaving.compareTo(available) > 0) {
+                throw new RuntimeException("Saving balance is only ₹" + available.toPlainString());
+            }
+        }
+        BigDecimal cashIn = amount.add(saving).subtract(useSaving);
+        if (cashIn.compareTo(BigDecimal.ZERO) < 0) {
+            throw new RuntimeException("Cash / bank in cannot be negative");
+        }
         String payMode = "BANK".equalsIgnoreCase(nz(request.getPayMode())) ? "BANK" : "CASH";
         Long requestedBankId = request.getBankId();
-        if ("BANK".equals(payMode) && (requestedBankId == null || requestedBankId <= 0)) {
-            throw new RuntimeException("Select a bank");
+        if ("BANK".equals(payMode) && (requestedBankId == null || requestedBankId <= 0)
+                && (cashIn.compareTo(BigDecimal.ZERO) > 0 || useSaving.compareTo(BigDecimal.ZERO) > 0)) {
+            throw new RuntimeException("Select debit bank");
         }
-        final Long bankId = "CASH".equals(payMode) ? null : requestedBankId;
+        if (cashIn.compareTo(BigDecimal.ZERO) == 0 && useSaving.compareTo(BigDecimal.ZERO) == 0) {
+            payMode = "CASH";
+            requestedBankId = null;
+        }
+        final String collectPayMode = payMode;
+        final Long bankId = "CASH".equals(collectPayMode) ? null : requestedBankId;
+        final String creditPayMode;
+        final Long creditBankId;
+        if (useSaving.compareTo(BigDecimal.ZERO) > 0) {
+            creditPayMode = "BANK".equalsIgnoreCase(nz(request.getCreditPayMode())) ? "BANK" : "CASH";
+            Long requestedCreditBankId = request.getCreditBankId();
+            if ("BANK".equals(creditPayMode) && (requestedCreditBankId == null || requestedCreditBankId <= 0)) {
+                throw new RuntimeException("Select credit bank");
+            }
+            creditBankId = "CASH".equals(creditPayMode) ? null : requestedCreditBankId;
+        } else {
+            creditPayMode = null;
+            creditBankId = null;
+        }
         jdbcTemplate.update(con -> {
             PreparedStatement ps = con.prepareStatement(
-                    "INSERT INTO loan_collections (loan_id, amount, collected_on, notes, uid, pay_mode, bank_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO loan_collections (loan_id, amount, collected_on, notes, uid, pay_mode, bank_id, credit_pay_mode, credit_bank_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     Statement.RETURN_GENERATED_KEYS
             );
             ps.setLong(1, loanId);
@@ -838,11 +965,17 @@ public class LoanService {
             } else {
                 ps.setLong(5, uid);
             }
-            ps.setString(6, payMode);
+            ps.setString(6, collectPayMode);
             if (bankId == null) {
                 ps.setObject(7, null);
             } else {
                 ps.setLong(7, bankId);
+            }
+            ps.setString(8, creditPayMode);
+            if (creditBankId == null) {
+                ps.setObject(9, null);
+            } else {
+                ps.setLong(9, creditBankId);
             }
             return ps;
         }, keys);
@@ -854,6 +987,7 @@ public class LoanService {
         if (id <= 0) {
             throw new RuntimeException("Failed to save collection");
         }
+        final long collectionId = id;
         String borrower = nz(String.valueOf(loan.get("borrower_name") == null ? "" : loan.get("borrower_name")));
         String loanNo = nz(String.valueOf(loan.get("loan_no") == null ? "" : loan.get("loan_no")));
         try {
@@ -868,12 +1002,25 @@ public class LoanService {
         } catch (Exception ignored) {
             // name is optional on the voucher
         }
-        accountService.postCollection(id, borrower, loanNo, amount, collectedOn, payMode, bankId, notes);
+        if (saving.compareTo(BigDecimal.ZERO) > 0 || useSaving.compareTo(BigDecimal.ZERO) > 0) {
+            if (borrowerId <= 0) {
+                throw new RuntimeException("Borrower not found for saving");
+            }
+        }
+        if (saving.compareTo(BigDecimal.ZERO) > 0) {
+            insertSavingRow(borrowerId, loanId, collectionId, saving, collectedOn, uid);
+        }
+        if (useSaving.compareTo(BigDecimal.ZERO) > 0) {
+            insertSavingRow(borrowerId, loanId, collectionId, useSaving.negate(), collectedOn, uid);
+        }
+        accountService.postCollection(collectionId, borrower, loanNo, amount, collectedOn, collectPayMode, bankId,
+                notes, saving, useSaving, creditPayMode, creditBankId);
         BigDecimal nextRemaining = remaining.subtract(amount).setScale(2, RoundingMode.HALF_UP);
         CollectResult result = new CollectResult();
-        result.setId(id);
+        result.setId(collectionId);
         result.setLoanId(loanId);
         result.setAmount(amount.doubleValue());
+        result.setSavingAmount(saving.doubleValue());
         result.setRemaining(Math.max(0, nextRemaining.doubleValue()));
         result.setPaidCount(completedInstallments(paid.add(amount), decimal(loan.get("installment_amount")), countOf(loan.get("installment_count"))));
         result.setClosed(nextRemaining.compareTo(BigDecimal.ZERO) <= 0);
@@ -892,6 +1039,7 @@ public class LoanService {
         long loanId = ((Number) rows.get(0).get("loan_id")).longValue();
         Map<String, Object> loan = requireLoan(loanId);
         accountService.reverseCollection(collectionId);
+        jdbcTemplate.update("DELETE FROM borrower_savings WHERE collection_id = ?", collectionId);
         int deleted = jdbcTemplate.update("DELETE FROM loan_collections WHERE id = ?", collectionId);
         if (deleted <= 0) {
             throw new RuntimeException("Could not cancel this collection");
@@ -920,6 +1068,7 @@ public class LoanService {
         for (Long collectionId : collectionIds) {
             accountService.reverseCollection(collectionId);
         }
+        jdbcTemplate.update("DELETE FROM borrower_savings WHERE loan_id = ?", loanId);
         jdbcTemplate.update("DELETE FROM loan_collections WHERE loan_id = ?", loanId);
         loanDocumentService.deleteAll(loanId);
         int deleted = jdbcTemplate.update("DELETE FROM loans WHERE id = ?", loanId);
@@ -934,7 +1083,7 @@ public class LoanService {
 
     private Map<String, Object> requireLoan(long loanId) {
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, total_amount, installment_amount, installment_count FROM loans WHERE id = ?",
+                "SELECT id, borrower_id, borrower_name, IFNULL(loan_no,'') AS loan_no, total_amount, installment_amount, installment_count, IFNULL(saving_amount,0) AS saving_amount FROM loans WHERE id = ?",
                 loanId
         );
         if (rows.isEmpty()) {
@@ -994,9 +1143,9 @@ public class LoanService {
         row.setCurrentDue(currentDue.doubleValue());
         row.setCurrentBalance(currentBalance.doubleValue());
         row.setScheduleLabel(scheduleLabel(row.getCollectionType(), row.getCollectionDay()));
-        LocalDate issue = row.getIssueDate() == null ? today : LocalDate.parse(row.getIssueDate());
+        LocalDate emiStart = emiStartOf(row, today);
         int dueIndex = Math.min(completed, Math.max(0, count - 1));
-        LocalDate nextDue = nextDueDate(issue, row.getCollectionType(), row.getCollectionDay(), closed ? Math.max(0, count - 1) : dueIndex);
+        LocalDate nextDue = nextDueDate(emiStart, row.getCollectionType(), row.getCollectionDay(), closed ? Math.max(0, count - 1) : dueIndex);
         row.setNextDueDate(nextDue.toString());
         if (closed) {
             row.setTodayDue(false);
@@ -1009,6 +1158,16 @@ public class LoanService {
         row.setTodayDue(todayDue);
         row.setOverdueDays(overdue);
         row.setStatus(todayDue ? "TODAY" : overdue > 0 ? "OVERDUE" : "UPCOMING");
+    }
+
+    private LocalDate emiStartOf(TrackerLoanData row, LocalDate today) {
+        if (row.getEmiStartDate() != null && !row.getEmiStartDate().isBlank()) {
+            return LocalDate.parse(row.getEmiStartDate());
+        }
+        if (row.getIssueDate() != null && !row.getIssueDate().isBlank()) {
+            return LocalDate.parse(row.getIssueDate());
+        }
+        return today;
     }
 
     private LocalDate nextDueDate(LocalDate issue, String type, Integer day, int paidCount) {
@@ -1174,6 +1333,15 @@ public class LoanService {
         return id;
     }
 
+    private String normalizeNomineeRelation(String value) {
+        String key = nz(value).trim().toLowerCase(Locale.ROOT).replaceAll("\\s+", " ");
+        String label = NOMINEE_RELATIONS.get(key);
+        if (label == null) {
+            throw new RuntimeException("Choose nominee relation");
+        }
+        return label;
+    }
+
     private String normalizeType(String value) {
         String type = nz(value).trim().toLowerCase(Locale.ROOT);
         if (!TYPES.contains(type)) {
@@ -1224,6 +1392,166 @@ public class LoanService {
         }
     }
 
+    public SavingLedgerData savingLedger(long borrowerId) {
+        List<Map<String, Object>> people = jdbcTemplate.queryForList(
+                "SELECT id, name, phone FROM borrowers WHERE id = ?",
+                borrowerId
+        );
+        if (people.isEmpty()) {
+            throw new RuntimeException("Customer not found");
+        }
+        SavingLedgerData data = new SavingLedgerData();
+        data.setBorrowerId(borrowerId);
+        data.setName(String.valueOf(people.get(0).get("name")));
+        data.setPhone(String.valueOf(people.get(0).get("phone")));
+        List<SavingEntryData> items = jdbcTemplate.query(
+                "SELECT s.id, s.loan_id, IFNULL(l.loan_no,'') AS loan_no, s.collection_id, s.amount, s.collected_on "
+                        + "FROM borrower_savings s LEFT JOIN loans l ON l.id = s.loan_id "
+                        + "WHERE s.borrower_id = ? ORDER BY s.collected_on DESC, s.id DESC",
+                (rs, i) -> {
+                    SavingEntryData row = new SavingEntryData();
+                    row.setId(rs.getLong("id"));
+                    long loanId = rs.getLong("loan_id");
+                    row.setLoanId(rs.wasNull() ? null : loanId);
+                    row.setLoanNo(rs.getString("loan_no"));
+                    long collectionId = rs.getLong("collection_id");
+                    row.setCollectionId(rs.wasNull() ? null : collectionId);
+                    BigDecimal amt = decimal(rs.getBigDecimal("amount"));
+                    row.setAmount(moneyVal(amt.abs()));
+                    if (amt.compareTo(BigDecimal.ZERO) < 0) {
+                        row.setKind(row.getCollectionId() != null && row.getCollectionId() > 0 ? "USE" : "RETURN");
+                    } else {
+                        row.setKind("COLLECT");
+                    }
+                    Date on = rs.getDate("collected_on");
+                    row.setCollectedOn(on == null ? null : on.toLocalDate().toString());
+                    return row;
+                },
+                borrowerId
+        );
+        data.setItems(items);
+        data.setEntries(items.size());
+        data.setTotal(moneyVal(savingBalance(borrowerId)));
+        return data;
+    }
+
+    @Transactional
+    public SavingLedgerData settleSaving(long borrowerId, CollectRequest request) {
+        SavingLedgerData current = savingLedger(borrowerId);
+        BigDecimal balance = decimal(BigDecimal.valueOf(current.getTotal() == null ? 0 : current.getTotal()));
+        if (balance.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new RuntimeException("No saving balance to return");
+        }
+        BigDecimal amount = money(request.getAmount(), "Enter how much to return");
+        if (amount.compareTo(balance) > 0) {
+            throw new RuntimeException("Return cannot be more than saving balance ₹" + balance.toPlainString());
+        }
+        LocalDate collectedOn = parseCollectDate(request.getCollectedOn());
+        String notes = nz(request.getNotes()).trim();
+        String payMode = "BANK".equalsIgnoreCase(nz(request.getPayMode())) ? "BANK" : "CASH";
+        Long requestedBankId = request.getBankId();
+        if ("BANK".equals(payMode) && (requestedBankId == null || requestedBankId <= 0)) {
+            throw new RuntimeException("Select a bank");
+        }
+        final Long bankId = "CASH".equals(payMode) ? null : requestedBankId;
+        Long latestLoan = jdbcTemplate.query(
+                "SELECT id FROM loans WHERE borrower_id = ? ORDER BY id DESC LIMIT 1",
+                rs -> rs.next() ? rs.getLong(1) : null,
+                borrowerId
+        );
+        final Long loanId = latestLoan;
+        Long uid = currentUserId();
+        final Long saveUid = uid;
+        BigDecimal posted = amount.negate();
+        KeyHolder keys = new GeneratedKeyHolder();
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO borrower_savings (borrower_id, loan_id, collection_id, amount, collected_on, uid) "
+                            + "VALUES (?, ?, NULL, ?, ?, ?)",
+                    Statement.RETURN_GENERATED_KEYS
+            );
+            ps.setLong(1, borrowerId);
+            if (loanId == null) {
+                ps.setObject(2, null);
+            } else {
+                ps.setLong(2, loanId);
+            }
+            ps.setBigDecimal(3, posted);
+            ps.setDate(4, Date.valueOf(collectedOn));
+            if (saveUid == null) {
+                ps.setObject(5, null);
+            } else {
+                ps.setLong(5, saveUid);
+            }
+            return ps;
+        }, keys);
+        long id = generatedId(keys);
+        if (id <= 0) {
+            Long last = jdbcTemplate.query("SELECT LAST_INSERT_ID()", rs -> rs.next() ? rs.getLong(1) : 0L);
+            id = last == null ? 0 : last;
+        }
+        if (id <= 0) {
+            throw new RuntimeException("Failed to save return");
+        }
+        accountService.postSavingReturn(id, current.getName(), amount, collectedOn, payMode, bankId, notes);
+        return savingLedger(borrowerId);
+    }
+
+    private void insertSavingRow(long borrowerId, long loanId, long collectionId, BigDecimal amount,
+                                 LocalDate collectedOn, Long uid) {
+        jdbcTemplate.update(con -> {
+            PreparedStatement ps = con.prepareStatement(
+                    "INSERT INTO borrower_savings (borrower_id, loan_id, collection_id, amount, collected_on, uid) "
+                            + "VALUES (?, ?, ?, ?, ?, ?)"
+            );
+            ps.setLong(1, borrowerId);
+            ps.setLong(2, loanId);
+            ps.setLong(3, collectionId);
+            ps.setBigDecimal(4, amount);
+            ps.setDate(5, Date.valueOf(collectedOn));
+            if (uid == null) {
+                ps.setObject(6, null);
+            } else {
+                ps.setLong(6, uid);
+            }
+            return ps;
+        });
+    }
+
+    private BigDecimal savingBalance(long borrowerId) {
+        BigDecimal total = jdbcTemplate.query(
+                "SELECT IFNULL(SUM(amount), 0) FROM borrower_savings WHERE borrower_id = ?",
+                rs -> rs.next() ? rs.getBigDecimal(1) : BigDecimal.ZERO,
+                borrowerId
+        );
+        return decimal(total).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public List<SavingCustomerData> savingCustomers() {
+        return jdbcTemplate.query(
+                "SELECT b.id, b.name, b.phone, IFNULL(SUM(s.amount),0) AS total, COUNT(s.id) AS entries "
+                        + "FROM borrower_savings s JOIN borrowers b ON b.id = s.borrower_id "
+                        + "GROUP BY b.id, b.name, b.phone "
+                        + "ORDER BY SUM(s.amount) DESC, b.name, b.id",
+                (rs, i) -> {
+                    SavingCustomerData row = new SavingCustomerData();
+                    row.setBorrowerId(rs.getLong("id"));
+                    row.setName(rs.getString("name"));
+                    row.setPhone(rs.getString("phone"));
+                    row.setTotal(moneyVal(rs.getBigDecimal("total")));
+                    row.setEntries(rs.getInt("entries"));
+                    return row;
+                }
+        );
+    }
+
+    private BigDecimal moneyNonNeg(Double value) {
+        if (value == null || Double.isNaN(value) || value <= 0) {
+            return BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
+        }
+        return BigDecimal.valueOf(value).setScale(2, RoundingMode.HALF_UP);
+    }
+
     private BigDecimal money(Double value, String message) {
         if (value == null || value <= 0 || Double.isNaN(value)) {
             throw new RuntimeException(message);
@@ -1264,9 +1592,62 @@ public class LoanService {
         return 0;
     }
 
+    private void ensureSavingSettleColumns() {
+        try {
+            jdbcTemplate.execute("ALTER TABLE borrower_savings MODIFY collection_id INT NULL");
+        } catch (Exception ex) {
+            log.warn("Could not relax borrower_savings.collection_id: {}", ex.getMessage());
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE borrower_savings MODIFY loan_id INT NULL");
+        } catch (Exception ex) {
+            log.warn("Could not relax borrower_savings.loan_id: {}", ex.getMessage());
+        }
+    }
+
     private void ensureCollectionPayColumns() {
         ensureColumn("loan_collections", "pay_mode", "VARCHAR(16) DEFAULT 'CASH'");
         ensureColumn("loan_collections", "bank_id", "INT NULL");
+        ensureColumn("loan_collections", "credit_pay_mode", "VARCHAR(16) DEFAULT NULL");
+        ensureColumn("loan_collections", "credit_bank_id", "INT NULL");
+    }
+
+    private void applyPayMode(CollectionRow row, ResultSet rs) throws SQLException {
+        row.setPayMode(rs.getString("pay_mode"));
+        long bank = rs.getLong("bank_id");
+        row.setBankId(rs.wasNull() ? null : bank);
+        row.setBankName(rs.getString("bank_name"));
+        String credit = rs.getString("credit_pay_mode");
+        row.setCreditPayMode(credit == null || credit.isBlank() ? null : credit);
+        long creditBank = rs.getLong("credit_bank_id");
+        row.setCreditBankId(rs.wasNull() ? null : creditBank);
+        row.setCreditBankName(rs.getString("credit_bank_name"));
+        row.setPaidIn(paidInOf(row));
+    }
+
+    private String paidInOf(CollectionRow row) {
+        String debit = nz(row.getPayMode()).toUpperCase(Locale.ROOT);
+        if (debit.isBlank()) {
+            debit = "CASH";
+        }
+        String credit = nz(row.getCreditPayMode()).toUpperCase(Locale.ROOT);
+        boolean debitBank = "BANK".equals(debit);
+        boolean creditBank = "BANK".equals(credit);
+        LinkedHashSet<String> names = new LinkedHashSet<>();
+        if (debitBank && !nz(row.getBankName()).isBlank()) {
+            names.add(row.getBankName().trim());
+        }
+        if (creditBank && !nz(row.getCreditBankName()).isBlank()) {
+            names.add(row.getCreditBankName().trim());
+        }
+        String banks = String.join(" · ", names);
+        if (!credit.isBlank() && debitBank != creditBank) {
+            return banks.isBlank() ? "Cash and Bank" : "Cash and Bank · " + banks;
+        }
+        if (debitBank || creditBank) {
+            return banks.isBlank() ? "Bank" : "Bank · " + banks;
+        }
+        return "Cash";
     }
 
     private void ensureColumn(String table, String column, String definition) {

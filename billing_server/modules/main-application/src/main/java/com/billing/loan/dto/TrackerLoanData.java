@@ -14,6 +14,9 @@ public class TrackerLoanData {
     private Integer collectionDay;
     private String scheduleLabel;
     private Double loanAmount;
+    private Double savingAmount;
+    private Double savingCollected;
+    private Double borrowerSavingTotal;
     private Double installmentAmount;
     private Integer installmentCount;
     private Integer paidCount;
@@ -24,6 +27,7 @@ public class TrackerLoanData {
     private Double currentDue;
     private Double currentBalance;
     private String issueDate;
+    private String emiStartDate;
     private String nextDueDate;
     private Integer overdueDays;
     private Boolean todayDue;

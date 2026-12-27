@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ReactElement } from 'react';
 import { HashRouter as Router, Navigate, Route, Routes } from 'react-router-dom';
 import Login from '../login/Login';
+import SavingsPage from '../billing/pages/loans/SavingsPage';
 
 const MainLayout = lazy(() => import('../main-layout/MainLayout'));
 const AuthGuard = lazy(() => import('../auth-guard/AuthGuard'));
@@ -50,6 +51,7 @@ const AppRouter = () => {
             <Route path="/app" element={<BillingLayout />}>
               <Route path="users/change-password" element={<ChangePasswordPage />} />
               <Route path="home" element={<DashboardPage />} />
+              <Route path="savings" element={<SavingsPage />} />
               <Route element={<ModuleAccessGuard />}>
                 <Route path="loans/new" element={<NewLoanApplicationPage />} />
                 <Route path="loans/tracker" element={<LoanTrackerPage />} />

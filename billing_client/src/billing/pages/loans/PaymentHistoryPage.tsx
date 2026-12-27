@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'react-toastify';
-import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
+import { loanApi, loanData, loanError, loanIdOf, paidInLabel } from '../../../api/loans/loan-api-service';
 import { routerPathNames } from '../../../routes/routerPathNames';
 import LoanCollectionPrint, { CollectionPrintData } from './LoanCollectionPrint';
 import LoanConfirm from './LoanConfirm';
@@ -17,10 +17,14 @@ type PaymentRow = {
   phone: string;
   scheduleLabel: string;
   amount: number;
+  savingAmount?: number;
   collectedOn: string;
   notes: string;
   payMode?: string;
   bankName?: string;
+  creditPayMode?: string;
+  creditBankName?: string;
+  paidIn?: string;
   installmentNo?: number;
   statusLabel?: string;
   detail?: string;
@@ -149,7 +153,9 @@ const PaymentHistoryPage: React.FC = () => {
         nextDueDate: loan.nextDueDate,
         closed: Boolean(loan.closed),
         paidNow: Number(row.amount || 0),
+        savingNow: Number(row.savingAmount || 0),
         collectedOn: row.collectedOn,
+        paidIn: paidInLabel(row),
         paymentNotes: row.notes || '',
         payments: loan.collections || [],
       });
@@ -236,6 +242,7 @@ const PaymentHistoryPage: React.FC = () => {
                 <th>Borrower</th>
                 <th>Loan</th>
                 <th className="num">Amount</th>
+                <th className="num">Saving</th>
                 <th>Installment</th>
                 <th>Mode</th>
                 <th>Notes</th>
@@ -246,7 +253,7 @@ const PaymentHistoryPage: React.FC = () => {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <td className="mst-empty" colSpan={9}>
+                  <td className="mst-empty" colSpan={10}>
                     {busy ? 'Loading…' : 'No payments in this date range'}
                   </td>
                 </tr>
@@ -266,17 +273,16 @@ const PaymentHistoryPage: React.FC = () => {
                     <div className="loan-sub">{row.scheduleLabel || '—'}</div>
                   </td>
                   <td className="num" data-label="Amount">₹{money(row.amount)}</td>
+                  <td className="num" data-label="Saving">
+                    {Number(row.savingAmount || 0) > 0 ? `₹${money(row.savingAmount || 0)}` : '—'}
+                  </td>
                   <td data-label="Installment">
                     <span className={`loan-status ${(row.statusLabel || '').toLowerCase()}`}>
                       {row.statusLabel || 'Paid'}
                     </span>
                     <div className="loan-sub">{row.detail || (row.installmentNo ? `EMI ${row.installmentNo}` : '—')}</div>
                   </td>
-                  <td data-label="Mode">
-                    {String(row.payMode || 'CASH').toUpperCase() === 'BANK'
-                      ? `Bank${row.bankName ? ` · ${row.bankName}` : ''}`
-                      : 'Cash'}
-                  </td>
+                  <td data-label="Mode">{paidInLabel(row)}</td>
                   <td data-label="Notes">{row.notes || '—'}</td>
                   <td className="act" data-label="Print">
                     <button

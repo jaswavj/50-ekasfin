@@ -1,5 +1,6 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { paidInLabel } from '../../../api/loans/loan-api-service';
 import logo from '../../../assets/images/logo.png';
 import { useLoanPrintSession } from './loanPrintSession';
 import './LoanPrint.css';
@@ -7,11 +8,17 @@ import './LoanPrint.css';
 export type CollectionPrintPayment = {
   id?: number;
   amount: number;
+  savingAmount?: number;
   collectedOn: string;
   notes?: string;
   installmentNo?: number;
   statusLabel?: string;
   detail?: string;
+  payMode?: string;
+  bankName?: string;
+  creditPayMode?: string;
+  creditBankName?: string;
+  paidIn?: string;
 };
 
 export type CollectionPrintData = {
@@ -28,9 +35,12 @@ export type CollectionPrintData = {
   totalAmount: number;
   remaining: number;
   issueDate: string;
+  emiStartDate?: string;
   nextDueDate: string;
   closed: boolean;
   paidNow: number;
+  savingNow?: number;
+  paidIn?: string;
   collectedOn: string;
   paymentNotes: string;
   payments: CollectionPrintPayment[];
@@ -89,6 +99,7 @@ const Field = ({ label, value }: { label: string; value?: React.ReactNode }) => 
 
 const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => void }> = ({ data, onClose }) => {
   const company = useLoanPrintSession(onClose);
+  const receivedNow = Number(data.paidNow || 0) + Number(data.savingNow || 0);
 
   return createPortal(
     <div className="la4-host">
@@ -113,7 +124,7 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
           </div>
           <div className="la4-receipt-stamp">
             <span>{data.closed ? 'Closed' : 'Received'}</span>
-            <strong>₹ {money(data.paidNow)}</strong>
+            <strong>₹ {money(receivedNow)}</strong>
           </div>
         </header>
 
@@ -138,6 +149,7 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
             <Field label="Borrower" value={data.borrowerName} />
             <Field label="Phone" value={data.phone} />
             <Field label="Issue date" value={fmtDate(data.issueDate)} />
+            <Field label="EMI start date" value={fmtDate(data.emiStartDate || data.issueDate)} />
             <Field label="Next EMI" value={data.closed ? 'Closed' : fmtDate(data.nextDueDate)} />
             <div className="la4-field la4-span">
               <span>Address</span>
@@ -172,6 +184,10 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
               <strong>₹ {money(data.paidNow)}</strong>
             </div>
             <div>
+              <span>Saving collected</span>
+              <strong>₹ {money(data.savingNow || 0)}</strong>
+            </div>
+            <div>
               <span>Total paid</span>
               <strong>₹ {money(data.paidAmount)}</strong>
             </div>
@@ -185,7 +201,8 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
             </div>
           </div>
           <div className="la4-grid">
-            <Field label="Amount in words" value={rupeesInWords(data.paidNow)} />
+            <Field label="Amount in words" value={rupeesInWords(receivedNow)} />
+            <Field label="Paid in" value={data.paidIn || paidInLabel(data.payments[data.payments.length - 1])} />
             <Field label="Notes" value={data.paymentNotes || '—'} />
           </div>
         </section>
@@ -201,7 +218,9 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
                   <th>#</th>
                   <th>Date</th>
                   <th>Amount</th>
+                  <th>Saving</th>
                   <th>Installment</th>
+                  <th>Paid in</th>
                   <th>Notes</th>
                 </tr>
               </thead>
@@ -211,10 +230,12 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
                     <td>{index + 1}</td>
                     <td>{fmtDate(row.collectedOn)}</td>
                     <td>₹ {money(row.amount)}</td>
+                    <td>{Number(row.savingAmount || 0) > 0 ? `₹ ${money(row.savingAmount || 0)}` : '—'}</td>
                     <td>
                       {row.statusLabel || 'Paid'}
                       {row.detail || row.installmentNo ? ` · ${row.detail || `EMI ${row.installmentNo}`}` : ''}
                     </td>
+                    <td>{paidInLabel(row)}</td>
                     <td>{row.notes || '—'}</td>
                   </tr>
                 ))}
@@ -223,7 +244,8 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
                 <tr>
                   <td colSpan={2}>Total paid</td>
                   <td>₹ {money(data.paidAmount)}</td>
-                  <td colSpan={2}>{data.paidCount}/{data.installmentCount} EMIs · Balance ₹ {money(data.remaining)}</td>
+                  <td />
+                  <td colSpan={3}>{data.paidCount}/{data.installmentCount} EMIs · Balance ₹ {money(data.remaining)}</td>
                 </tr>
               </tfoot>
             </table>
@@ -231,7 +253,7 @@ const LoanCollectionPrint: React.FC<{ data: CollectionPrintData; onClose: () => 
         </section>
 
         <p className="la4-declare">
-          Received ₹ {money(data.paidNow)} ({rupeesInWords(data.paidNow)}) towards loan {data.loanNo}
+          Received ₹ {money(receivedNow)} ({rupeesInWords(receivedNow)}) towards loan {data.loanNo}
           from {data.borrowerName}. Remaining balance after this collection is ₹ {money(data.remaining)}.
         </p>
 

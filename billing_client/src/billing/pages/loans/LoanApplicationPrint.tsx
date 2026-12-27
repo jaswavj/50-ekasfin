@@ -13,8 +13,10 @@ export type LoanPrintData = {
   idNo: string;
   nomineeName: string;
   nomineePhone: string;
+  nomineeRelation: string;
   nomineeAddress: string;
   loanAmount: number;
+  savingAmount?: number;
   collectionType: string;
   collectionDayLabel: string;
   installmentCount: number;
@@ -22,6 +24,7 @@ export type LoanPrintData = {
   totalAmount: number;
   profitAmount: number;
   issueDate: string;
+  emiStartDate?: string;
   lastDate: string;
   notes: string;
 };
@@ -143,10 +146,11 @@ const LoanApplicationPrint: React.FC<{ data: LoanPrintData; onClose: () => void 
             <tbody>
               <tr>
                 <Cell label="Name" value={data.nomineeName} />
-                <Cell label="Phone" value={data.nomineePhone} />
+                <Cell label="Relation" value={data.nomineeRelation || '—'} />
               </tr>
               <tr>
-                <Cell label="Address" value={data.nomineeAddress} span={2} />
+                <Cell label="Phone" value={data.nomineePhone} />
+                <Cell label="Address" value={data.nomineeAddress || '—'} />
               </tr>
             </tbody>
           </table>
@@ -159,13 +163,17 @@ const LoanApplicationPrint: React.FC<{ data: LoanPrintData; onClose: () => void 
           <tbody>
             <tr>
               <Cell label="Loan amount" value={`₹ ${money(data.loanAmount)}`} />
+              <Cell label="Saving / EMI" value={`₹ ${money(data.savingAmount || 0)}`} />
               <Cell label="Each collection" value={`₹ ${money(data.installmentAmount)}`} />
+            </tr>
+            <tr>
               <Cell label="Total collectable" value={`₹ ${money(data.totalAmount)}`} />
+              <Cell label="EMI start date" value={data.emiStartDate || data.issueDate} />
+              <Cell label="Last collection date" value={data.lastDate} />
             </tr>
             <tr>
               <Cell label="No. of collections" value={data.installmentCount} />
-              <Cell label="Last collection date" value={data.lastDate} />
-              <Cell label="Amount in words" value={rupeesInWords(data.loanAmount)} />
+              <Cell label="Amount in words" value={rupeesInWords(data.loanAmount)} span={2} />
             </tr>
             <tr>
               <Cell label="Notes" value={data.notes || '—'} span={3} />
@@ -200,7 +208,7 @@ const LoanApplicationPrint: React.FC<{ data: LoanPrintData; onClose: () => void 
                 <em>Signature / Date</em>
               </td>
               <td>
-                <strong>Nominee</strong>
+                <strong>Nominee{data.nomineeRelation ? ` (${data.nomineeRelation})` : ''}</strong>
                 <span>{data.nomineeName || '—'}</span>
                 <div className="la4d-sign-pad" />
                 <em>Signature / Date</em>

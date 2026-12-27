@@ -3,6 +3,7 @@ import { toast } from 'react-toastify';
 import { loanApi, loanData, loanError, loanIdOf } from '../../../api/loans/loan-api-service';
 import LoanApplicationPrint, { LoanPrintData } from './LoanApplicationPrint';
 import { compressLoanImage, MAX_LOAN_IMAGES } from './compressLoanImage';
+import { NOMINEE_RELATIONS } from './nomineeRelations';
 import '../master/Master.css';
 import './Loan.css';
 
@@ -46,13 +47,16 @@ const emptyForm = {
   idNo: '',
   nomineeName: '',
   nomineePhone: '',
+  nomineeRelation: '',
   nomineeAddress: '',
   loanAmount: '',
+  savingAmount: '',
   collectionType: 'daily' as CollectionType,
   collectionDay: '',
   installmentCount: '',
   installmentAmount: '',
   issueDate: todayIso(),
+  emiStartDate: todayIso(),
   notes: '',
 };
 
@@ -87,6 +91,7 @@ const NewLoanApplicationPage: React.FC = () => {
   const searchSeq = useRef(0);
 
   const loanAmount = Number(form.loanAmount) || 0;
+  const savingAmount = Number(form.savingAmount) || 0;
   const times = Math.max(0, Math.floor(Number(form.installmentCount) || 0));
   const installmentAmount = Number(form.installmentAmount) || 0;
   const totalAmount = times > 0 && installmentAmount > 0
@@ -201,15 +206,16 @@ const NewLoanApplicationPage: React.FC = () => {
   };
 
   const lastDate = useMemo(() => {
-    if (!form.issueDate || times < 1) return '';
-    const start = new Date(`${form.issueDate}T00:00:00`);
+    const startIso = form.emiStartDate || form.issueDate;
+    if (!startIso || times < 1) return '';
+    const start = new Date(`${startIso}T00:00:00`);
     if (Number.isNaN(start.getTime())) return '';
     const end = new Date(start);
     if (form.collectionType === 'weekly') end.setDate(end.getDate() + (times - 1) * 7);
     else if (form.collectionType === 'monthly') end.setMonth(end.getMonth() + (times - 1));
     else end.setDate(end.getDate() + (times - 1));
     return end.toLocaleDateString('en-IN');
-  }, [form.issueDate, form.collectionType, times]);
+  }, [form.emiStartDate, form.issueDate, form.collectionType, times]);
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -223,6 +229,10 @@ const NewLoanApplicationPage: React.FC = () => {
     }
     if (!form.nomineeName.trim() || !form.nomineePhone.trim()) {
       toast.warning('Nominee name and phone are required');
+      return;
+    }
+    if (!form.nomineeRelation) {
+      toast.warning('Choose nominee relation');
       return;
     }
     if (!/^\d{10}$/.test(form.nomineePhone.trim())) {
@@ -257,6 +267,10 @@ const NewLoanApplicationPage: React.FC = () => {
       toast.warning('Issue date is required');
       return;
     }
+    if (!form.emiStartDate) {
+      toast.warning('EMI start date is required');
+      return;
+    }
     setBusy(true);
     try {
       const res = await loanApi.create({
@@ -268,13 +282,16 @@ const NewLoanApplicationPage: React.FC = () => {
         idNo: form.idNo.trim(),
         nomineeName: form.nomineeName.trim(),
         nomineePhone: form.nomineePhone.trim(),
+        nomineeRelation: form.nomineeRelation,
         nomineeAddress: form.nomineeAddress.trim(),
         loanAmount,
+        savingAmount,
         collectionType: form.collectionType,
         collectionDay: form.collectionType === 'daily' ? null : Number(form.collectionDay),
         installmentCount: times,
         installmentAmount,
         issueDate: form.issueDate,
+        emiStartDate: form.emiStartDate,
         notes: form.notes.trim(),
       });
       const saved = loanData<{ id: number; loanNo?: string; totalAmount: number; installmentAmount: number }>(res);
@@ -297,8 +314,10 @@ const NewLoanApplicationPage: React.FC = () => {
         idNo: form.idNo.trim(),
         nomineeName: form.nomineeName.trim(),
         nomineePhone: form.nomineePhone.trim(),
+        nomineeRelation: form.nomineeRelation,
         nomineeAddress: form.nomineeAddress.trim(),
         loanAmount,
+        savingAmount,
         collectionType: form.collectionType.charAt(0).toUpperCase() + form.collectionType.slice(1),
         collectionDayLabel: collectionDayLabel(form.collectionType, form.collectionDay),
         installmentCount: times,
@@ -306,11 +325,12 @@ const NewLoanApplicationPage: React.FC = () => {
         totalAmount: saved.totalAmount || totalAmount,
         profitAmount,
         issueDate: fmtDate(form.issueDate),
+        emiStartDate: fmtDate(form.emiStartDate),
         lastDate: lastDate || '—',
         notes: form.notes.trim(),
       });
       selectedSnapshot.current = null;
-      setForm({ ...emptyForm, issueDate: todayIso() });
+      setForm({ ...emptyForm, issueDate: todayIso(), emiStartDate: todayIso() });
       setPhotos([]);
       setSuggestions([]);
     } catch (err) {
@@ -406,9 +426,23 @@ const NewLoanApplicationPage: React.FC = () => {
         <div className="mst-card">
           <div className="mst-card-h">Nominee</div>
           <div className="mst-card-b mst-form">
+            <div className="loan-3col span-2">
             <div className="mst-fg">
               <label>Nominee name <span className="req">*</span></label>
               <input className="mst-inp" value={form.nomineeName} onChange={(e) => setForm({ ...form, nomineeName: e.target.value })} />
+            </div>
+            <div className="mst-fg">
+              <label>Relation <span className="req">*</span></label>
+              <select
+                className="mst-sel"
+                value={form.nomineeRelation}
+                onChange={(e) => setForm({ ...form, nomineeRelation: e.target.value })}
+              >
+                <option value="">Select relation</option>
+                {NOMINEE_RELATIONS.map((item) => (
+                  <option key={item} value={item}>{item}</option>
+                ))}
+              </select>
             </div>
             <div className="mst-fg">
               <label>Phone number <span className="req">*</span></label>
@@ -419,6 +453,7 @@ const NewLoanApplicationPage: React.FC = () => {
                 value={form.nomineePhone}
                 onChange={(e) => setForm({ ...form, nomineePhone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
               />
+            </div>
             </div>
             <div className="mst-fg span-2">
               <label>Address</label>
@@ -437,16 +472,30 @@ const NewLoanApplicationPage: React.FC = () => {
             <span className="loan-pill">Loan ID auto EK001</span>
           </div>
           <div className="mst-card-b mst-form">
-            <div className="mst-fg">
-              <label>Loan amount <span className="req">*</span></label>
-              <input
-                className="mst-inp"
-                type="number"
-                min={1}
-                step="0.01"
-                value={form.loanAmount}
-                onChange={(e) => setForm({ ...form, loanAmount: e.target.value })}
-              />
+            <div className="loan-2col span-2">
+              <div className="mst-fg">
+                <label>Loan amount <span className="req">*</span></label>
+                <input
+                  className="mst-inp"
+                  type="number"
+                  min={1}
+                  step="0.01"
+                  value={form.loanAmount}
+                  onChange={(e) => setForm({ ...form, loanAmount: e.target.value })}
+                />
+              </div>
+              <div className="mst-fg">
+                <label>Saving amount</label>
+                <input
+                  className="mst-inp"
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  value={form.savingAmount}
+                  placeholder="Collected with every EMI"
+                  onChange={(e) => setForm({ ...form, savingAmount: e.target.value })}
+                />
+              </div>
             </div>
             <div className="mst-fg">
               <label>Collection type <span className="req">*</span></label>
@@ -516,7 +565,23 @@ const NewLoanApplicationPage: React.FC = () => {
                 className="mst-inp"
                 type="date"
                 value={form.issueDate}
-                onChange={(e) => setForm({ ...form, issueDate: e.target.value })}
+                onChange={(e) => {
+                  const issueDate = e.target.value;
+                  setForm((prev) => ({
+                    ...prev,
+                    issueDate,
+                    emiStartDate: !prev.emiStartDate || prev.emiStartDate < issueDate ? issueDate : prev.emiStartDate,
+                  }));
+                }}
+              />
+            </div>
+            <div className="mst-fg">
+              <label>EMI start date <span className="req">*</span></label>
+              <input
+                className="mst-inp"
+                type="date"
+                value={form.emiStartDate}
+                onChange={(e) => setForm({ ...form, emiStartDate: e.target.value })}
               />
             </div>
             <div className="mst-fg span-2">
@@ -560,7 +625,7 @@ const NewLoanApplicationPage: React.FC = () => {
                 onChange={(e) => setForm({ ...form, notes: e.target.value })}
               />
             </div>
-            <div className={`loan-calc span-2${totalTooLow ? ' is-bad' : ''}`}>
+            <div className={`loan-calc loan-calc-4 span-2${totalTooLow ? ' is-bad' : ''}`}>
               <div>
                 <span>Total</span>
                 <strong>₹ {money(totalAmount)}</strong>
@@ -568,6 +633,10 @@ const NewLoanApplicationPage: React.FC = () => {
               <div>
                 <span>Profit</span>
                 <strong className={profitAmount < 0 ? 'loan-neg' : 'loan-pos'}>₹ {money(profitAmount)}</strong>
+              </div>
+              <div>
+                <span>Saving / EMI</span>
+                <strong>₹ {money(savingAmount)}</strong>
               </div>
               <div>
                 <span>Last collection</span>

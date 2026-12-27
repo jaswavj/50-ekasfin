@@ -48,6 +48,10 @@
   border-color: transparent;
 }
 
+.acc-pay + .mst-sel {
+  margin-top: 8px;
+}
+
 .acc-actions,
 .loan-modal-actions {
   display: flex;
