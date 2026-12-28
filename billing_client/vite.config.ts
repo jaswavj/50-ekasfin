@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 
 const publicBase = (raw: string | undefined, fallback: string) => {
   let base = (raw || fallback).trim() || fallback;
+  // Keep relative bases. Prefixing './' with '/' becomes '/./', which Vite
+  // treats as '/', so CSS/JS load from /assets and 404 under /billing/.
+  if (base === '.' || base === './') return './';
   if (!base.startsWith('/')) base = `/${base}`;
   if (base !== '/' && !base.endsWith('/')) base = `${base}/`;
   return base;
